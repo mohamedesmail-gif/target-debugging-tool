@@ -32,7 +32,7 @@ function MPParcelTables() {
 
 function MPOperationalIssues({ monthIdx, onOpenMerchant }) {
   const cur = MP_MONTHLY[monthIdx];
-  const tdp = mpTdPair(monthIdx);
+  const tdp = mpTdPairP(monthIdx);
   const labels = MP_MONTHLY.map((m) => MP_MON3[Number(m.month.slice(5)) - 1]);
   const kpis = [
     ["Fake attempts", "fake_attempts", "Delivery attempts flagged as fake (mart: fake_attempts)."],
@@ -41,7 +41,7 @@ function MPOperationalIssues({ monthIdx, onOpenMerchant }) {
     ["Damaged", "parcels_damaged", "Parcels flagged damaged (mart: parcels_damaged)."],
     ["Compensation (EGP)", "compensation_amount", "Compensation paid to the merchant (mart: compensation_amount)."],
   ];
-  const [gran, setGran] = useState("Monthly");
+  const [gran, setGran] = useState(MP_SALES() ? "Daily" : "Monthly");
   const td = mpSeriesForRange(gran, { from: MP_RANGE_MIN, to: MP_RANGE_MAX });
   const tm = td.rows.map(mpRowMetrics), tl = td.labels;
   return (
@@ -49,13 +49,13 @@ function MPOperationalIssues({ monthIdx, onOpenMerchant }) {
       <MPGrid2 min={170}>
         {kpis.map(([l, k, info]) => (
           <MPKpi key={k} label={l} info={info} value={fmt(cur[k])} accent={COLORS.text}
-            delta={tdp.prev ? mpDeltaOf(tdp.cur[k], tdp.prev[k], { good: "down", label: tdp.label }) : null} sub={mpMonthLabel(monthIdx) + (tdp.td ? " (MTD)" : "")} prev={tdp.prev ? tdp.label + ": " + fmt(tdp.prev[k]) : null} />
+            delta={tdp.prev ? mpDeltaOf(tdp.cur[k], tdp.prev[k], { good: "down", label: tdp.label }) : null} sub={mpCurLabel(monthIdx, tdp.td)} prev={tdp.prev ? tdp.label + ": " + fmt(tdp.prev[k]) : null} />
         ))}
       </MPGrid2>
       <MPSection title="Trend" />
       <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 12 }}>
-        <MPPillRow tabs={["Daily", "Weekly", "Monthly"]} active={gran} onChange={setGran} />
-        <span style={{ fontSize: 11, color: COLORS.textFaint }}>{gran === "Monthly" ? "October is month-to-date." : gran === "Daily" ? "Daily view starts on Sep 1 and skips Fridays." : "Weekly view starts on Sep 1; the last week may be partial."} Each trend can also be read per 1,000 pickups.</span>
+        <MPPillRow tabs={mpGranTabs()} active={gran} onChange={setGran} />
+        <span style={{ fontSize: 11, color: COLORS.textFaint }}>{MP_SALES() ? "Sales month only (" + SALES_PERIOD + "); " + (gran === "Daily" ? "skips Fridays." : "7-day blocks from " + NEW_DM(SALES_M.start) + ", the last may be partial.") : gran === "Monthly" ? MP_CUR_NAME + " is month-to-date." : gran === "Daily" ? "Daily view starts on " + mpShortDate(MP_DAILY_START) + " and skips Fridays." : "Weekly view starts on " + mpShortDate(MP_DAILY_START) + "; the last week may be partial."} Each trend can also be read per 1,000 pickups.</span>
       </div>
       <MPGrid2>
         <MPIncidentCard title="Fake attempts" field="fake" countLabel="Attempts" color={COLORS.chart} m={tm} labels={tl} kind={td.kind} partialLast={td.partialLast} info="Delivery attempts flagged as fake (mart: fake_attempts). Lower is better." />
@@ -88,7 +88,8 @@ function MPCxIssues({ onOpenMerchant }) {
   const isPending = (t) => t.status === "Pending" || t.status === "Pending Customer Response";
   const isComp = (t) => t.comp && !/not ask for a compensation/i.test(t.comp);
   const count = (arr, key) => { const m = {}; arr.forEach((t) => { m[t[key]] = (m[t[key]] || 0) + 1; }); return Object.entries(m).map(([label, value]) => ({ label, value })); };
-  const perDay = Array.from({ length: MP_CM.days }, (_, i) => ({ x: mpShortDate(MP_CUR_MONTH_START.slice(0, 8) + String(i + 1).padStart(2, "0")), Tickets: all.filter((t) => t.dom === i + 1).length }));
+  const d0 = Math.max(1, MP_CM_MIN_DOM || 1);   // sales mode: from the first day of the sales month in this calendar month
+  const perDay = Array.from({ length: Math.max(0, MP_CM.days - d0 + 1) }, (_, i) => ({ x: mpShortDate(MP_CUR_MONTH_START.slice(0, 8) + String(i + d0).padStart(2, "0")), Tickets: all.filter((t) => t.dom === i + d0).length }));
   const open = all.filter((t) => t.status === "Open"), pending = all.filter(isPending), comps = all.filter(isComp);
   const base = [{ key: "id", label: "Ticket ID", mono: true }, { key: "date", label: "Date" }, ...(port ? [{ key: "merchant", label: "Merchant" }] : []), { key: "tracking", label: "Tracking #", mono: true }, { key: "agent", label: "Agent" }, { key: "type", label: "Type" }, { key: "category", label: "Category" }, { key: "status", label: "Status" }];
   const fk = port ? ["id", "tracking", "merchant", "agent"] : ["id", "tracking", "agent"];
@@ -98,14 +99,14 @@ function MPCxIssues({ onOpenMerchant }) {
       <MPBanner text="Tickets come from public.freshdesk_tickets_enriched and are attached to a merchant by business id, chat id or tracking number. Only about half of all tickets can be linked to a merchant, so counts here are a floor, not the full volume." />
       <MPCmStamp />
       <MPGrid2 min={170}>
-        <MPKpi label="Tickets" value={fmt(all.length)} sub="Oct 1–4" info="Tickets created this month that are linked to a merchant of this view." />
+        <MPKpi label="Tickets" value={fmt(all.length)} sub={mpCmPeriodLabel()} info="Tickets created this month that are linked to a merchant of this view." />
         <MPKpi label="Open" value={fmt(open.length)} sub="status Open" info="Tickets whose status is Open." />
         <MPKpi label="Pending" value={fmt(pending.length)} sub="incl. waiting for customer" info="Status Pending or Pending Customer Response." />
         <MPKpi label="With compensation" value={fmt(comps.length)} sub="ticket outcome" info="Tickets with a compensation type other than 'not ask for a compensation' (free order, credit, rejected…)." />
       </MPGrid2>
       <MPSection title="When, who and what" />
       <MPGrid2>
-        <MPChartCard title="Tickets per day" info="Tickets created each day this month." insight={all.length ? { text: `${fmt(all.length)} tickets in ${MP_CM.days} days`, tone: "flat" } : null}>
+        <MPChartCard title="Tickets per day" info="Tickets created each day this month." insight={all.length ? { text: `${fmt(all.length)} tickets in ${perDay.length} days`, tone: "flat" } : null}>
           <MPBarChart data={perDay} xKey="x" series={[{ key: "Tickets", label: "Tickets", color: COLORS.chart }]} />
         </MPChartCard>
         <MPChartCard title="By status" info="Tickets by current status."><MPRankBars data={count(all, "status")} color={COLORS.chart} fmtFn={(v) => fmt(v)} /></MPChartCard>
@@ -123,6 +124,7 @@ function MPCxIssues({ onOpenMerchant }) {
 
 function MPMerchantCustomerIssues({ onOpenMerchant }) {
   if (!MP_CM) return <MPNoCm />;
+  if (!MP_CM.rs || !MP_CM.rs.length) return <MPBanner text="The failed-attempt detail (public.deliveries_attempts) is not loaded for this month, so this section is unavailable." />;
   const port = MP_MODE === "portfolio";
   const s = mpCmAttemptSummary();
   const sides = ["Customer", "Merchant", "Address / phone data", "Other"];
@@ -136,7 +138,7 @@ function MPMerchantCustomerIssues({ onOpenMerchant }) {
       <MPBanner text="Failed delivery attempts with a reason, from public.deliveries_attempts. Counts by day and reason cover every attempt; the table shows only the latest 10 attempts per merchant (the full list is about a million rows by month end)." />
       <MPCmStamp />
       <MPGrid2 min={170}>
-        <MPKpi label="Failed attempts" value={fmt(s.total)} sub="Oct 1–4" info="Delivery or pickup attempts that ended with a failure reason." />
+        <MPKpi label="Failed attempts" value={fmt(s.total)} sub={mpCmPeriodLabel()} info="Delivery or pickup attempts that ended with a failure reason." />
         {sides.slice(0, 3).map((k) => <MPKpi key={k} label={k} value={fmt(s.bySide[k])} sub={share(s.bySide[k]) + " of failures"} info={sideInfo} />)}
       </MPGrid2>
       <MPSection title="What fails and when" />

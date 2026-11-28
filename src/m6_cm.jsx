@@ -2,17 +2,20 @@
 // ============================================================================
 // Current-month detail data (parcel issues, tickets, failed attempts), embedded for the roster only.
 // Parcel issues come from mart.v_parcel_lifecycle, tickets from public.freshdesk_tickets_enriched and
-// failed attempts from public.deliveries_attempts. Current month only (Oct 1-4); history is not embedded.
+// failed attempts from public.deliveries_attempts. Current month only; history is not embedded.
 // ============================================================================
 function mpCmScope() {
   return MP_MODE === "portfolio" ? MP_PF.parsed.map((p) => ({ id: p.item.id, name: p.item.name, item: p.item })) : [{ id: MP_MERCHANT.id, name: MP_MERCHANT.name, item: null }];
 }
-const mpCmDate = (dom) => "Oct " + dom;
+const mpCmDate = (dom) => MP_MON3[Number(MP_CUR_MONTH_START.slice(5, 7)) - 1] + " " + dom;
+// sales mode keeps only the days of the sales month (MP_CM_MIN_DOM, set by mpSetPeriod); the detail itself covers the calendar month it was pulled for
+const mpCmKeep = (dom) => !(MP_PERIOD === "sales" && MP_CM_MIN_DOM > 1 && dom < MP_CM_MIN_DOM);
+function mpCmPeriodLabel() { if (!MP_CM) return ""; const m = MP_MON3[Number(String(MP_CM.asOf).slice(5, 7)) - 1]; return m + " " + Math.max(1, MP_CM_MIN_DOM || 1) + "–" + MP_CM.days; }
 function mpCmIssues(id) {
   if (!MP_CM_P.i[id]) {
     const o = { F: [], R: [], L: [], D: [], C: [] };
     const s = MP_CM && MP_CM.i[id];
-    if (s) s.split("~").forEach((r) => { const f = r.split("|"); o[f[1]].push({ tracking: f[0], dom: Number(f[2]), date: mpCmDate(f[2]), hub: f[3], curHub: f[4], star: f[7], attempts: f[8], status: f[9], liability: f[10], amount: f[11], reason: f[12] }); });
+    if (s) s.split("~").forEach((r) => { const f = r.split("|"); if (!mpCmKeep(Number(f[2]))) return; o[f[1]].push({ tracking: f[0], dom: Number(f[2]), date: mpCmDate(f[2]), hub: f[3], curHub: f[4], star: f[7], attempts: f[8], status: f[9], liability: f[10], amount: f[11], reason: f[12] }); });
     MP_CM_P.i[id] = o;
   }
   return MP_CM_P.i[id];
@@ -25,7 +28,7 @@ function mpCmIssueRows(type) {
 function mpCmTickets(id) {
   if (!MP_CM_P.t[id]) {
     const s = MP_CM && MP_CM.t[id];
-    MP_CM_P.t[id] = s ? s.split("~").map((r) => { const f = r.split("|"); return { id: f[0], dom: Number(f[1]), date: mpCmDate(f[1]), status: f[2], agent: f[3] || "Unassigned", type: f[4] || "Untyped", category: f[5] || "Uncategorised", sub: f[6], tracking: f[7], comp: f[8] }; }) : [];
+    MP_CM_P.t[id] = s ? s.split("~").filter((r) => mpCmKeep(Number(r.split("|")[1]))).map((r) => { const f = r.split("|"); return { id: f[0], dom: Number(f[1]), date: mpCmDate(f[1]), status: f[2], agent: f[3] || "Unassigned", type: f[4] || "Untyped", category: f[5] || "Uncategorised", sub: f[6], tracking: f[7], comp: f[8] }; }) : [];
   }
   return MP_CM_P.t[id];
 }
@@ -47,8 +50,8 @@ function mpCmAttempts(id) {
   if (!MP_CM_P.a[id]) {
     const e = MP_CM && MP_CM.a[id];
     MP_CM_P.a[id] = e ? {
-      counts: e.c.split(";").map((x) => { const [d, c, n] = x.split(",").map(Number); return { dom: d, code: c, n }; }),
-      recent: e.r ? e.r.split(";").map((x) => { const [tn, d, c] = x.split(","); return { tracking: tn, dom: Number(d), date: mpCmDate(d), code: Number(c) }; }) : [],
+      counts: e.c.split(";").map((x) => { const [d, c, n] = x.split(",").map(Number); return { dom: d, code: c, n }; }).filter((x) => mpCmKeep(x.dom)),
+      recent: e.r ? e.r.split(";").map((x) => { const [tn, d, c] = x.split(","); return { tracking: tn, dom: Number(d), date: mpCmDate(d), code: Number(c) }; }).filter((x) => mpCmKeep(x.dom)) : [],
     } : { counts: [], recent: [] };
   }
   return MP_CM_P.a[id];
@@ -92,5 +95,5 @@ function MPDetailTable({ title, info, note, rows, columns, filterKeys, csvName }
   );
 }
 function MPCmStamp() {
-  return <div style={{ fontSize: 11, color: COLORS.textFaint, margin: "0 0 10px" }}>Current month only: Oct 1–{MP_CM ? MP_CM.days : 4} ({MP_CM ? MP_CM.stamp : ""}). History is not embedded.</div>;
+  return <div style={{ fontSize: 11, color: COLORS.textFaint, margin: "0 0 10px" }}>Current month only: {CUR_MON3} 1–{MP_CM ? MP_CM.days : 4} ({MP_CM ? MP_CM.stamp : ""}). History is not embedded.</div>;
 }

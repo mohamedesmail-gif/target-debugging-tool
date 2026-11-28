@@ -125,7 +125,7 @@ function MPComparison() {
           const cur = { label: tdp.curLabel, row: tdp.cur }, prv = { label: tdp.label, row: tdp.prev };
           items = monA === curIdx ? [cur, prv] : [prv, cur];
           banner = `${mpMonthLabel(curIdx)} is month-to-date, so it is compared with the same days of ${mpMonthLabel(curIdx - 1)}, not with the full month.`;
-        } else banner = `${mpMonthLabel(curIdx)} is month-to-date and daily detail only exists from Sep 1, so it can only be compared with September (same days) or two complete months can be compared with each other.`;
+        } else banner = `${mpMonthLabel(curIdx)} is month-to-date and daily detail only exists from ${PREV_MON3} 1, so it can only be compared with ${PREV_MONTH_NAME} (same days) or two complete months can be compared with each other.`;
       }
     }
   }
