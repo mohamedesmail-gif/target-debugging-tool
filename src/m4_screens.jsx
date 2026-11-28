@@ -39,16 +39,16 @@ function MPMetricDeltaCard({ metric, rowA, rowB, labelA, labelB }) {
 }
 
 function MPHero({ monthIdx }) {
-  const tdp = mpTdPair(monthIdx);                 // month-to-date vs the SAME days of the previous month (or full vs full)
+  const tdp = mpTdPairP(monthIdx);                // month-to-date vs the SAME days of the previous month (or full vs full); sales mode: the sales month, no previous period
   const cur = MP_MONTHLY[monthIdx];
   const m = mpRowMetrics(cur);                    // value shown
   const a = mpRowMetrics(tdp.cur), b = tdp.prev ? mpRowMetrics(tdp.prev) : null; // like-for-like basis of every change chip
-  const mon = mpMonthLabel(monthIdx) + (tdp.td ? " (MTD)" : "");
+  const mon = mpCurLabel(monthIdx, tdp.td);
   const d = (x, y, good, rate) => (b ? mpDeltaOf(x, y, { good, rate, label: tdp.label }) : null);
-  const dIdx = mpDsrIdx(monthIdx);                // DSR / ASR: complete periods only
-  const dm = mpRowMetrics(MP_MONTHLY[dIdx]), dp = dIdx > 0 ? mpRowMetrics(MP_MONTHLY[dIdx - 1]) : null;
+  const dIdx = mpDsrIdxP(monthIdx);               // DSR / ASR: complete periods only (sales mode: the running sales month, not final)
+  const dm = mpRowMetrics(MP_MONTHLY[dIdx]), dp = dIdx > 0 && !MP_SALES() ? mpRowMetrics(MP_MONTHLY[dIdx - 1]) : null;
   const rd = (x, y) => (dp && x != null && y != null ? mpDeltaOf(x, y, { rate: true, good: "up", label: mpMonthLabel(dIdx - 1) }) : null);
-  const rateNote = dIdx !== monthIdx ? " Shown for " + mpMonthLabel(dIdx) + ", the last complete month: recent parcels have no final outcome yet, so DSR / ASR are never aggregated over a running month." : "";
+  const rateNote = MP_SALES() ? " Running sales month: recent parcels have no final outcome yet, so DSR / ASR are not final." : dIdx !== monthIdx ? " Shown for " + mpMonthLabel(dIdx) + ", the last complete month: recent parcels have no final outcome yet, so DSR / ASR are never aggregated over a running month." : "";
   const pv = (txt) => (b && txt != null ? tdp.label + ": " + txt : null);              // previous period, absolute
   const pr = (v) => (dp && v != null ? mpMonthLabel(dIdx - 1) + ": " + mpPctStr(v) : null);
   const cards = (MP_MODE === "portfolio" ? [
@@ -61,14 +61,14 @@ function MPHero({ monthIdx }) {
     ["Revenue", fmt(m.rev), "EGP", d(a.rev, b && b.rev, "up"), "Delivery revenue in EGP = shipping + VAS.", pv(b && fmt(b.rev))],
     ["ASP", fmt(m.asp, 1), "EGP / delivered parcel", d(a.asp, b && b.asp, "up"), "(Shipping revenue + VAS revenue) ÷ delivered parcels.", pv(b && b.asp != null ? fmt(b.asp, 1) : null)],
   ]).concat([
-    ["DSR", mpPctStr(dm.dsr), dIdx !== monthIdx ? "last complete month" : "", rd(dm.dsr, dp && dp.dsr), "Delivery success rate = dsr_numerator ÷ dsr_denominator. Low = 65% or below." + rateNote, pr(dp && dp.dsr)],
-    ["ASR", mpPctStr(dm.asr), dIdx !== monthIdx ? "last complete month" : "", rd(dm.asr, dp && dp.asr), "Attempt success rate = asr_numerator ÷ asr_denominator." + rateNote, pr(dp && dp.asr)],
+    ["DSR", mpPctStr(dm.dsr), MP_SALES() ? "not final" : dIdx !== monthIdx ? "last complete month" : "", rd(dm.dsr, dp && dp.dsr), "Delivery success rate = dsr_numerator ÷ dsr_denominator. Low = 65% or below." + rateNote, pr(dp && dp.dsr)],
+    ["ASR", mpPctStr(dm.asr), MP_SALES() ? "not final" : dIdx !== monthIdx ? "last complete month" : "", rd(dm.asr, dp && dp.asr), "Attempt success rate = asr_numerator ÷ asr_denominator." + rateNote, pr(dp && dp.asr)],
     ["Compensation", fmt(m.comp), "EGP", d(a.comp, b && b.comp, "down"), "Compensation paid to merchants. Lower is better.", pv(b && fmt(b.comp))],
   ]);
   const note = tdp.td ? " Change chips compare " + tdp.curLabel + " with " + tdp.label + " (same number of days); DSR and ASR compare complete months." : "";
   return (
     <MPGrid2 min={160}>
-      {cards.map(([l, v, s, dl, info, prevAbs]) => <MPKpi key={l} prev={prevAbs} label={l + " · " + (l === "DSR" || l === "ASR" ? mpMonthLabel(dIdx) : mon)} value={v} sub={s} delta={dl} info={info + note} accent={l === "DSR" && dm.dsr != null && dm.dsr <= 65 ? COLORS.coral : COLORS.text} />)}
+      {cards.map(([l, v, s, dl, info, prevAbs]) => <MPKpi key={l} prev={prevAbs} label={l + " · " + (MP_SALES() ? mon : l === "DSR" || l === "ASR" ? mpMonthLabel(dIdx) : mon)} value={v} sub={s} delta={dl} info={info + note} accent={l === "DSR" && dm.dsr != null && dm.dsr <= 65 ? COLORS.coral : COLORS.text} />)}
     </MPGrid2>
   );
 }
@@ -78,8 +78,9 @@ function MerchantProfileView({ onBack, backLabel, onOpenMerchant, topSlot }) {
   const [overviewSubTab, setOverviewSubTab] = useState("Overall overview");
   const [issuesSubTab, setIssuesSubTab] = useState("Operational");
   const [range, setRange] = useState({ from: MP_RANGE_MIN, to: MP_RANGE_MAX });
-  const [granularity, setGranularity] = useState("Monthly");
+  const [granularity, setGranularity] = useState(MP_SALES() ? "Daily" : "Monthly");
   const [curGran, setCurGran] = useState("Daily");
+  const sales = MP_SALES();
   const monthIdx = mpMonthIdxOf(range.to);
   const portfolio = MP_MODE === "portfolio";
   return (
@@ -94,26 +95,26 @@ function MerchantProfileView({ onBack, backLabel, onOpenMerchant, topSlot }) {
             {!portfolio && <PricingCalculatorButton merchantId={MP_MERCHANT.id} merchantName={MP_MERCHANT.name} canSeeMargin={prcCanSeeMargin()} />}
           </div>
           <div style={{ fontSize: 12.5, color: COLORS.textMuted, marginTop: 2 }}>
-            {portfolio ? `${MP_PF.kind || "account manager"} · ${MP_PF.filtered ? MP_PF.count + " of " + MP_PF.total + " merchants (filtered)" : MP_PF.count + " merchants"} · ${MP_PF.team} · ${MP_PF.kind === "sales" ? "Oct new-pickups target " + fmt(MP_PF.target) + " (all new and last-month merchants of the rep)" : "Oct target " + fmt(MP_PF.target) + " pickups (whole portfolio)"}` :
+            {portfolio ? `${MP_PF.kind || "account manager"} · ${MP_PF.filtered ? MP_PF.count + " of " + MP_PF.total + " merchants (filtered)" : MP_PF.count + " merchants"} · ${MP_PF.team} · ${MP_PF.kind === "sales" ? SALES_M.label + " new-pickups target " + fmt(MP_PF.target) + " · sales month " + SALES_PERIOD + " (new, reactivations and churned merchants of the rep)" : CUR_MON3 + " target " + fmt(MP_PF.target) + " pickups (whole portfolio)"}` :
               `${MP_MERCHANT.id} · ${MP_MERCHANT.accountManager} · ${MP_MERCHANT.segment} · joined ${MP_MERCHANT.joinDate}${MP_MERCHANT.lastActivity ? " · last pickup " + MP_MERCHANT.lastActivity : ""}`}
           </div>
         </div>
 
         {portfolio && MP_PF.skipped > 0 && <MPBanner text={MP_PF.skipped + " of this sales rep's merchants are not in an account-manager portfolio yet, so they have no daily history here and are left out of this overview."} />}
-        {portfolio && MP_PF.filtered && <MPBanner text={"Filtered view of " + MP_PF.count + " merchants. DSR is exact; ASR for months before October is approximate (within about 1 point) because the mart only exposes each merchant's monthly ASR."} />}
+        {portfolio && MP_PF.filtered && <MPBanner text={"Filtered view of " + MP_PF.count + " merchants. DSR is exact; ASR for months before " + CUR_MONTH_NAME + " is approximate (within about 1 point) because the mart only exposes each merchant's monthly ASR."} />}
         <MPHero monthIdx={monthIdx} />
 
         <div role="tablist" className="tt-scroll-x" data-tt="scroll" style={{ display: "flex", gap: 4, borderBottom: `1px solid ${COLORS.panelBorder}`, margin: "22px 0 16px" }}>
-          {["Profile Overview", "Issues", "Customers"].concat(portfolio ? [] : ["Opportunities"].concat(prcCanUse() ? ["Pricing"] : [])).concat(portfolio ? ["Analysis", "Debugger"] : []).map((t) => (
+          {["Profile Overview", "Issues"].concat(sales ? [] : ["Customers"]).concat(portfolio ? [] : (sales ? [] : ["Opportunities"]).concat(prcCanUse() ? ["Pricing"] : [])).concat(portfolio ? ["Analysis", "Debugger"] : []).map((t) => (
             <button key={t} role="tab" aria-selected={mainTab === t} onClick={() => setMainTab(t)} style={{ padding: "10px 16px", fontSize: 13, fontWeight: 600, border: "none", background: "transparent", color: mainTab === t ? COLORS.navy : COLORS.textMuted, borderBottom: mainTab === t ? `2px solid ${COLORS.navy}` : "2px solid transparent", borderRadius: 0, marginBottom: -1, whiteSpace: "nowrap" }}>{t}</button>
           ))}
         </div>
 
         {mainTab === "Profile Overview" && (<>
-          <MPPillRow tabs={["Overall overview", "Comparison", "Current month overview"]} active={overviewSubTab} onChange={setOverviewSubTab} />
-          {overviewSubTab === "Overall overview" && <MPOverallOverview range={range} setRange={setRange} granularity={granularity} setGranularity={setGranularity} monthIdx={monthIdx} onOpenMerchant={onOpenMerchant} />}
-          {overviewSubTab === "Comparison" && <MPComparison />}
-          {overviewSubTab === "Current month overview" && <MPCurrentMonthOverview granularity={curGran} setGranularity={setCurGran} />}
+          <MPPillRow tabs={sales ? ["Sales month overview"] : ["Overall overview", "Comparison", "Current month overview"]} active={sales ? "Sales month overview" : overviewSubTab} onChange={setOverviewSubTab} />
+          {(sales || overviewSubTab === "Overall overview") && <MPOverallOverview range={range} setRange={setRange} granularity={granularity} setGranularity={setGranularity} monthIdx={monthIdx} onOpenMerchant={onOpenMerchant} />}
+          {!sales && overviewSubTab === "Comparison" && <MPComparison />}
+          {!sales && overviewSubTab === "Current month overview" && <MPCurrentMonthOverview granularity={curGran} setGranularity={setCurGran} />}
         </>)}
         {mainTab === "Issues" && (<>
           <MPPillRow tabs={["Operational", "CX"]} active={issuesSubTab} onChange={setIssuesSubTab} />
@@ -148,14 +149,15 @@ function MPLoadShell({ onBack, backLabel, title, status, error, topSlot }) {
   );
 }
 
-function MerchantProfileScreen({ merchant, onBack, backLabel }) {
+function MerchantProfileScreen({ merchant, onBack, backLabel, period }) {   // period "sales": opened from a sales view (sales month, no comparison)
+  if (IS_HISTORY) return <HistoryOnlyNotice onBack={onBack} backLabel={backLabel} />;   // past months: no profile packs (constant per build, so the hooks below keep their order)
   const [status, setStatus] = useState("loading");
   const [error, setError] = useState(null);
   useEffect(() => {
     let alive = true;
     setStatus("loading");
     mpLoadProfile(merchant)
-      .then(() => { if (alive) setStatus("ready"); })
+      .then(() => { mpSetPeriod(period); if (alive) setStatus("ready"); })
       .catch((e) => { if (alive) { setError(String((e && e.message) || e)); setStatus("error"); } });
     return () => { alive = false; };
   }, [merchant.id]);
@@ -169,7 +171,8 @@ function useDebounced(v, ms) {
   return d;
 }
 
-function PortfolioScreen({ am, amData, analysis, onBack }) {
+function PortfolioScreen({ am, amData, analysis, onBack, period }) {   // period "sales": a sales rep's portfolio (sales month rules)
+  if (IS_HISTORY) return <HistoryOnlyNotice onBack={onBack} />;   // past months: no profile packs (constant per build, so the hooks below keep their order)
   const [fid, setFid] = useState(""); const [fname, setFname] = useState("");
   const did = useDebounced(fid.trim(), 250), dname = useDebounced(fname.trim(), 250); // applied automatically while typing
   const [loadedKey, setLoadedKey] = useState(null);
@@ -184,7 +187,7 @@ function PortfolioScreen({ am, amData, analysis, onBack }) {
     if (mode === "none") return undefined;
     let alive = true;
     const p = mode === "one" ? mpLoadProfile({ ...matches[0], am }) : mode === "subset" ? mpLoadPortfolio(am, amData, analysis, matches) : mpLoadPortfolio(am, amData, analysis);
-    p.then(() => { if (alive) { setLoadedKey(key); setErrKey(null); } }).catch((e) => { if (alive) { setError(String((e && e.message) || e)); setErrKey(key); } });
+    p.then(() => { mpSetPeriod(period, amData && amData.statusOf); if (alive) { setLoadedKey(key); setErrKey(null); } }).catch((e) => { if (alive) { setError(String((e && e.message) || e)); setErrKey(key); } });
     return () => { alive = false; };
   }, [am, key]);
   const clear = () => { setFid(""); setFname(""); };

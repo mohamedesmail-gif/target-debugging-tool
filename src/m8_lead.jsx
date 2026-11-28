@@ -100,10 +100,11 @@ function leadScope(kind, ent) {
     : null;
   return { ...mem, rows, sc, g: sc.g, groupBy };
 }
-// where a pickups figure stands against its goal (the monthly target of the targets sheet, factor 1)
-function leadStanding(actual, target, factor) {
+// where a pickups figure stands against its goal (the monthly target of the targets sheet, factor 1).
+// sales = true: a sales rep's (or sales-only team's) new pickups, measured on the sales month (25th to 24th) and its working days.
+function leadStanding(actual, target, factor, sales) {
   if (!target) return null;
-  const full = DATA.wdFull, elapsed = DATA.wdElapsed, remaining = Math.max(0, full - elapsed);
+  const full = sales ? SALES_M.wdFull : DATA.wdFull, elapsed = sales ? SALES_M.wdElapsed : DATA.wdElapsed, remaining = Math.max(0, full - elapsed);
   const goal = target * factor, avgDaily = elapsed ? actual / elapsed : 0;
   const projected = actual + avgDaily * remaining;
   const short = Math.max(0, goal - actual);
@@ -129,12 +130,12 @@ function TargetSections({ sc, kind, over, ent }) {
   const isSales = kind === "sales" || sc.salesOnly;   // a sales rep, or a team of sales reps only: pickups = new pickups (new merchants + reactivations)
   const p = sc.pickups, a = sc.asp, f = sc.fresh, r = sc.retention, c = sc.churn;
   const actual = over ? over.actual : p.actual, target = over ? over.target : p.target;
-  const st = leadStanding(actual, target, 1);
+  const st = leadStanding(actual, target, 1, isSales);
   const color = st ? LEAD_STATUS_COLOR[st.status] : COLORS.text;
   const avgDaily = over ? over.avgDaily : st ? st.avgDaily : null;
   const projected = over ? over.projected : st ? st.projected : null;
-  const projPct = over ? over.projPct : st ? st.projPct : null;
-  const needDaily = over ? over.needDaily : st ? st.needDaily : null;
+  const projPct = !target ? null : over ? over.projPct : st ? st.projPct : null;       // no target (a past month without targets): no % and no pace
+  const needDaily = !target ? null : over ? over.needDaily : st ? st.needDaily : null;
   const grid = (min) => ({ ...UI.card, display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, " + min + "px), 1fr))", gap: 12 });
   const aspGap = a.actual != null && a.target ? a.actual - a.target : null;
   const retOk = r && r.target != null ? r.actual >= r.target : null, churnOk = c && c.target != null ? c.actual <= c.target : null;
@@ -144,8 +145,8 @@ function TargetSections({ sc, kind, over, ent }) {
       <LeadSection title="Pickups" info={LEAD_INFO.target}>
         <div className="tt-kpis" style={grid(180)}>
           <OrgCard label={isSales ? "Monthly new-pickups target" : "Monthly pickups target"} info={isSales ? ORG_INFO.newPickups : "The monthly pickups target (for a team: as set for the team)."} value={target ? fmt(target) : "—"} />
-          <OrgCard label={isSales ? "New pickups so far" : "Pickups so far"} info={LEAD_INFO.target} value={fmt(actual)} accent={st ? color : undefined} sub={st ? fmt(st.achv * 100, 1) + "% of the monthly target" : "no target"}>{st && <OrgBar pct={Math.min(1, st.achv)} color={color} />}</OrgCard>
-          {f && <OrgCard label="Fresh sales pickups" info="Pickups of the new merchants (first pickup in the new-merchant window, counted from the 25th of last month) and the reactivations (no pickup in the previous 25th-to-25th month, back since the 25th of last month; counted from the 25th) owned by the sales reps of this scope." value={fmt(f.actual)} sub={f.target ? fmt((f.actual / f.target) * 100, 1) + "% of " + fmt(f.target) + " target" : "no target"} />}
+          <OrgCard label={(isSales ? "New pickups" : "Pickups") + (IS_HISTORY ? " in the month" : " so far")} info={LEAD_INFO.target} value={fmt(actual)} accent={st ? color : undefined} sub={st ? fmt(st.achv * 100, 1) + "% of the monthly target" : "no target"}>{st && <OrgBar pct={Math.min(1, st.achv)} color={color} />}</OrgCard>
+          {f && <OrgCard label="Fresh sales pickups" info={ORG_INFO.fresh} value={fmt(f.actual)} sub={f.target ? fmt((f.actual / f.target) * 100, 1) + "% of " + fmt(f.target) + " target" : "no target"} />}
           <OrgCard label="Daily average" info={LEAD_INFO.daily} value={avgDaily == null ? "—" : fmt(avgDaily, 0)} accent={avgDaily != null && needDaily != null ? (avgDaily >= needDaily ? COLORS.teal : COLORS.coral) : undefined} sub={needDaily != null ? "target pace " + fmt(needDaily, 0) + " per working day" : ""} />
           <OrgCard label="Run rate" info={"Pickups so far + current daily average x remaining working days. " + LEAD_INFO.status} value={projected == null ? "—" : fmt(projected, 0)} accent={projPct != null ? (projPct >= 1 ? COLORS.teal : COLORS.coral) : undefined} sub={projPct != null ? fmt(projPct * 100, 1) + "% of the monthly target" : ""} />
           <OrgCard label="Status" info={LEAD_INFO.status} value={st ? <LeadChip status={st.status} /> : "—"} sub={st ? (st.short > 0 ? fmt(st.short, 0) + " short of the monthly target" : "monthly target reached") : "no target"} />
@@ -195,7 +196,7 @@ function StandingTable({ title, info, rows, mode, onRow, renderDetail }) {
           </tr></thead>
           <tbody>
             {rows.map((r) => {
-              const p = r.sc.pickups, st = leadStanding(p.actual, p.target, 1), expanded = open === r.key;
+              const p = r.sc.pickups, st = leadStanding(p.actual, p.target, 1, isSales || r.sc.salesOnly), expanded = open === r.key;
               return (
                 <React.Fragment key={r.key}>
                   <tr onClick={() => (renderDetail ? setOpen(expanded ? null : r.key) : onRow && onRow(r))} style={{ borderTop: `1px solid ${COLORS.panelBorder}`, cursor: renderDetail || onRow ? "pointer" : "default", background: expanded ? THEME.color.navyTint : "transparent" }}>
@@ -433,7 +434,7 @@ function LeadLists({ rows, sales, sc }) {
   const colsPk = [rankName(), { h: "MTD avg daily", a: "r", v: (r) => fmt(r.mtdAvgDaily, 1) }, { h: "PMTD avg daily", a: "r", v: (r) => fmt(r.pmtdAvgDaily, 1) }, { h: "Delta", a: "r", v: (r) => lsgn(r.momDelta, 1) }, { h: "GR %", a: "r", v: (r) => gr(r.momPct) }];
   const colsAspG = [rankName(), { h: "MTD ASP", a: "r", v: (r) => fmt(r.asp, 2) }, { h: "PMTD ASP", a: "r", v: (r) => fmt(r.paspP, 2) }, { h: "Delta", a: "r", v: (r) => lsgn(r.aspDelta, 2) }, { h: "GR %", a: "r", v: (r) => gr(r.aspGr) }, { h: "Parcels", a: "r", v: (r) => fmt(r.dl) }];
   const colsVas = [rankName(), { h: "VAS revenue", a: "r", v: (r) => fmt(r.vasRev) }, { h: "VAS ASP", a: "r", v: (r) => (r.vasAsp == null ? "—" : fmt(r.vasAsp, 2)) }, { h: "Parcels", a: "r", v: (r) => fmt(r.dl) }];
-  const colsDsr = [rankName(), { h: "Sep DSR", a: "r", v: (r) => fmt(r.dsrSep, 1) + "%" }, { h: "Sep pickups", a: "r", v: (r) => fmt(r.sepPicked) }];
+  const colsDsr = [rankName(), { h: PREV_MON3 + " DSR", a: "r", v: (r) => fmt(r.dsrSep, 1) + "%" }, { h: PREV_MON3 + " pickups", a: "r", v: (r) => fmt(r.sepPicked) }];
   const days = "days 1–" + DATA.ptdDays;
   return (
     <LeadSection title="Top 10 and Bottom 10" info="Merchant rankings for this scope, one list at a time. Pickups and ASP compare this month so far (MTD) with the same days of last month (PMTD). Ties are broken by Business ID. Merchant names are not clickable here: a merchant is opened from the AM's portfolio overview.">
@@ -454,10 +455,10 @@ function LeadLists({ rows, sales, sc }) {
         <RankTable title={"Bottom 10 merchants by ASP growth (" + fmt(L.nAspDown) + " dropping)"} list={L.aspDown} cols={colsAspG} note="Ranked by the loss in ASP per parcel." info="The merchants whose ASP fell the most against the same days of last month." />
       </div>)}
       {view === "dsr" && (<div style={{ marginBottom: 16 }}>
-        <RankTable title={"Low DSR merchants: " + fmt(L.nLow) + " at or below 65% (" + (L.lowShare == null ? "—" : fmt(L.lowShare * 100, 1) + "% of September volume") + ")"} list={L.lowDsr} cols={colsDsr} info="September DSR (the last complete month) at or below 65%, largest September volume first (top 10 shown)." />
+        <RankTable title={"Low DSR merchants: " + fmt(L.nLow) + " at or below 65% (" + (L.lowShare == null ? "—" : fmt(L.lowShare * 100, 1) + "% of " + PREV_MONTH_NAME + " volume") + ")"} list={L.lowDsr} cols={colsDsr} info={PREV_MONTH_NAME + " DSR (the last complete month) at or below 65%, largest " + PREV_MONTH_NAME + " volume first (top 10 shown)."} />
       </div>)}
       {view === "vas" && (<div style={grid2}>
-        <RankTable title="Top 10 VAS users" list={L.vasTop} cols={colsVas} info="Highest VAS revenue, Oct 1–4." />
+        <RankTable title="Top 10 VAS users" list={L.vasTop} cols={colsVas} info={"Highest VAS revenue, " + CUR_MTD + "."} />
         <RankTable title="Bottom 10 VAS users" list={L.vasBot} cols={colsVas} note={"Lowest VAS ASP among merchants with at least " + (Number(minP) || 1) + " delivered parcels; equal VAS ASP: more parcels first."} info="Merchants with volume but little or no VAS revenue: the VAS opportunity." />
       </div>)}
     </LeadSection>
@@ -475,7 +476,7 @@ function LeadShell({ nav, current, children }) {
       <div className="tt-wrap">
         <LevelBar nav={nav} current={current} />
         {children}
-        <div style={{ fontSize: 11.5, color: COLORS.textFaint, marginTop: 8, lineHeight: 1.5 }}>Data as of {ORG.asOf} · targets from the targets table of the month (public.commercial_monthly_targets). Pickups are this month so far (a new merchant from the 25th of last month); ASP and retention use Oct 1–4; fresh sales pickups (new merchants and reactivations) count from the 25th of last month. Team leader, head and VP lists also hold the merchants of their sales reps (new, last month's new, reactivations), also when they are in no AM portfolio. A team of sales reps only shows its fresh-sales numbers under Pickups and ASP. New merchants = merchants with a {NEW_RULE} and a sales owner.</div>
+        <div style={{ fontSize: 11.5, color: COLORS.textFaint, marginTop: 8, lineHeight: 1.5 }}>Data as of {ORG.asOf} · targets from the targets table of the month (public.commercial_monthly_targets). Pickups are this month so far (a new merchant from the 25th of last month); ASP and retention use {CUR_MTD}; fresh sales pickups (new merchants and reactivations) count from the 25th of last month. Team leader, head and VP lists also hold the merchants of their sales reps (new, last month's new, reactivations), also when they are in no AM portfolio. A team of sales reps only shows its fresh-sales numbers under Pickups and ASP. New merchants = merchants with a {NEW_RULE} and a sales owner.</div>
       </div>
     </div>
   );
@@ -612,9 +613,10 @@ function SalesDetailPanel({ s, nav }) {
       <StandingCards sc={sc} kind="sales" title={s.name} ent={s} />
       <LeadKpiRow sc={sc} kind="sales" />
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 430px), 1fr))", gap: 12 }}>
-        <RankTable title={"New merchants this month (" + s.newList.length + ")"} list={s.newList.slice(0, 10).map((x) => ({ id: x[0], name: x[1], fp: x[2], picked: x[3], dlv: x[4], rev: x[5] }))} cols={[{ h: "Merchant", v: (r) => r.name }, { h: "First pickup", a: "r", v: (r) => r.fp }, { h: "Pickups", a: "r", v: (r) => fmt(r.picked) }, { h: "ASP", a: "r", v: (r) => (r.dlv ? fmt(r.rev / r.dlv, 1) : "—") }]} note="Top 10 by pickups." />
-        <RankTable title={"Last month's new merchants (" + s.cohortList.length + ")"} list={s.cohortList.slice(0, 10).map((x) => ({ id: x[0], name: x[1], oct: x[3], sep: x[6] }))} cols={[{ h: "Merchant", v: (r) => r.name }, { h: "Sep pickups", a: "r", v: (r) => fmt(r.sep) }, { h: "Oct pickups", a: "r", v: (r) => fmt(r.oct) }, { h: "Status", v: (r) => <span style={{ color: r.oct > 0 ? COLORS.teal : COLORS.coral, fontWeight: 600 }}>{r.oct > 0 ? "Active" : "No pickup yet"}</span> }]} note="First 10; no pickup yet is shown first." />
-        {(s.reactList || []).length > 0 && <RankTable title={"Reactivations (" + s.reactList.length + ")"} list={s.reactList.slice(0, 10).map((x) => ({ id: x[0], name: x[1], fp: x[2], picked: x[3] }))} cols={[{ h: "Merchant", v: (r) => r.name }, { h: "First pickup", v: (r) => r.fp }, { h: "Oct pickups", a: "r", v: (r) => fmt(r.picked) }]} note="No pickup from the 25th of two months ago to the 24th of last month, back since the 25th of last month. First 10 by pickups; they count in the new pickups." />}
+        <div style={{ gridColumn: "1 / -1", fontSize: 12, color: COLORS.textMuted }}>Sales month {SALES_M.label}: {SALES_PERIOD} ({SALES_M.wdElapsed} of {SALES_M.wdFull} working days){SALES_TARGETS_NOTE ? " · " + SALES_TARGETS_NOTE : ""}</div>
+        <RankTable title={"New merchants (" + s.newList.length + ")"} list={s.newList.slice(0, 10).map((x) => ({ id: x[0], name: x[1], fp: x[2], picked: x[3], dlv: x[4], rev: x[5] }))} cols={[{ h: "Merchant", v: (r) => r.name }, { h: "First pickup", a: "r", v: (r) => r.fp }, { h: "Pickups", a: "r", v: (r) => fmt(r.picked) }, { h: "ASP", a: "r", v: (r) => (r.dlv ? fmt(r.rev / r.dlv, 1) : "—") }]} note={"Top 10 by pickups. New = " + SALES_NEW_PHRASE + "."} />
+        {(s.reactList || []).length > 0 && <RankTable title={"Reactivations (" + s.reactList.length + ")"} list={s.reactList.slice(0, 10).map((x) => ({ id: x[0], name: x[1], fp: x[2], picked: x[3] }))} cols={[{ h: "Merchant", v: (r) => r.name }, { h: "First pickup", v: (r) => r.fp }, { h: "Pickups", a: "r", v: (r) => fmt(r.picked) }]} note={"No pickup in the previous sales month (" + SALES_PREV_PERIOD + "), back since " + NEW_DM(SALES_M.start) + "."} />}
+        {(() => { const ch = s.cohortList.filter((x) => !(x[3] > 0)); return <RankTable title={"Churned (" + ch.length + " of " + s.cohortList.length + " last sales month's new)"} list={ch.slice(0, 10).map((x) => ({ id: x[0], name: x[1], fp: x[2] }))} cols={[{ h: "Merchant", v: (r) => r.name }, { h: "First pickup", a: "r", v: (r) => r.fp }]} note={"New in the previous sales month (" + SALES_PREV_PERIOD + ") with no pickup yet since " + NEW_DM(SALES_M.start) + "."} />; })()}
       </div>
     </div>
   );

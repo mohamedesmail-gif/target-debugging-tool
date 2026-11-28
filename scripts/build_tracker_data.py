@@ -14,10 +14,10 @@ A NEW merchant (first pickup from the 25th of last month) is measured from the 2
 mtdAvgDaily = mtd / working days from the 25th (mtdMonth = this month only, preNew = the 25th .. end of last month). These numbers count in every total.
 VP-only merchants (roster scope 'vp': Box, no segment, other segments, active this month) go to vpExtra {group: merchants}, not to an AM.
 """
-import argparse, datetime, json, pathlib, sys
+import argparse, datetime, json, os, pathlib, sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from build_org import ams as ORG_AMS, sales as ORG_SALES
-DATA = pathlib.Path(__file__).resolve().parents[1] / 'data'
+from build_org import ams as ORG_AMS, sales as ORG_SALES, SALES_TARGETS_MONTH
+DATA = pathlib.Path(__import__('os').environ['TT_DATA_DIR']) if __import__('os').environ.get('TT_DATA_DIR') else pathlib.Path(__file__).resolve().parents[1] / 'data'   # TT_DATA_DIR: another data folder (past months: data/history/<YYYY-MM>)
 SEG_OF_TEAM = {'Growth - General Trade': 'Growth-General-Trade', 'Startups': 'Startups', 'Growth - Cosmatics': 'Growth-Cosmetics', 'Growth - Fashion': 'Growth-Fashion', 'Key': 'Key-Account'}
 def new_window(asof_d):
     """New-merchant window of the reporting month M: from the 25th of M-1 up to (not including) the 25th of M.
@@ -27,6 +27,27 @@ def new_window(asof_d):
         return datetime.date(y, m, 25)
     y, m = asof_d.year, asof_d.month
     return d25(y, m - 2), d25(y, m - 1), d25(y, m)
+
+def sales_window(asof_d):
+    """Sales month (sales views): from the 25th of the previous month to the 24th of this month. From the 25th on, the sales month is the
+    next calendar month (28 Nov -> December = 25 Nov to 24 Dec). Returns (previous sales month start, this sales month start, next sales month start).
+    The AM views keep the calendar month (new_window above decides which merchants are new or reactivated there)."""
+    nxt = asof_d.replace(day=28) + datetime.timedelta(days=4)      # a day in the next calendar month
+    return new_window(nxt.replace(day=1)) if asof_d.day >= 25 else new_window(asof_d)
+
+def working_days(d0, d1):
+    """Working days from d0 to d1, both included (Fridays excluded)."""
+    return sum(1 for i in range((d1 - d0).days + 1) if (d0 + datetime.timedelta(days=i)).weekday() != 4)
+
+def sales_month_info(asof_d, sales_asof=None):
+    """Dates and working days of the sales month that holds the as-of day (used by every sales view).
+    sales_asof: the last day with sales numbers (a past sales month is complete: its 24th)."""
+    spw0, sw0, sw1 = sales_window(sales_asof or asof_d)          # a past month's payload passes its sales month's 24th (SALES_ASOF)
+    if sales_asof: asof_d = min(sales_asof, sw1 - datetime.timedelta(days=1))
+    label = (sw1 - datetime.timedelta(days=1)).strftime('%B %Y')
+    return dict(label=label, start=str(sw0), end=str(sw1 - datetime.timedelta(days=1)), prevStart=str(spw0), prevEnd=str(sw0 - datetime.timedelta(days=1)),
+                prevLabel=(sw0 - datetime.timedelta(days=1)).strftime('%B %Y'),
+                wdElapsed=working_days(sw0, asof_d), wdFull=working_days(sw0, sw1 - datetime.timedelta(days=1)))
 
 _pwa = DATA / 'prev_window_active.json'                              # sql/pull_prev_window_active.sql
 PREV_WIN_ACTIVE = set(json.load(open(_pwa))) if _pwa.exists() else set()
@@ -77,7 +98,7 @@ def build(asof, elapsed, full, month, rows):
             sales_extra.append(m)
         else:
             by_am.setdefault(am, []).append(m)
-    n = asof_d.day                                                     # days of the month so far = days compared in the previous month
+    n = min(asof_d.day, prev_len)                                      # days of the month so far = days compared in the previous month (at most all of last month)
     wd_ptd = n - sum(1 for i in range(n) if (prev0 + datetime.timedelta(days=i)).weekday() == 4)   # working days (no Fridays) of the same days last month
     ams = {}
     for a in ORG_AMS:
@@ -85,7 +106,7 @@ def build(asof, elapsed, full, month, rows):
         for m in ms:
             if not m['seg']: m['seg'] = SEG_OF_TEAM[a['team']]      # the pull has no segment for a few merchants: use the segment of the AM's team
         ams[a['name']] = dict(target=a['t']['pickups'], team=a['team'], base=len(ms), merchants=ms)
-    return dict(newFrom=str(nw0), newTo=str(nw1 - datetime.timedelta(days=1)), month=month, monthKeys=months, wdFull=full, wdElapsed=elapsed, asOf=asof, ptdDays=n, wdPtd=wd_ptd, ams=ams,
+    return dict(newFrom=str(nw0), newTo=str(nw1 - datetime.timedelta(days=1)), sales=dict(sales_month_info(asof_d, datetime.date.fromisoformat(os.environ['SALES_ASOF']) if os.environ.get('SALES_ASOF') else None), targetsMonth=SALES_TARGETS_MONTH if any((x['t'] or {}).get('newPickups') is not None for x in ORG_SALES) else None), month=month, monthKeys=months, wdFull=full, wdElapsed=elapsed, asOf=asof, ptdDays=n, wdPtd=wd_ptd, ams=ams,
                 vpExtra={g: dict(merchants=ms) for g, ms in sorted(extra.items())}, salesExtra=dict(merchants=sales_extra))
 
 if __name__ == '__main__':

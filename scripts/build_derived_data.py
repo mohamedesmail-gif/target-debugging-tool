@@ -15,7 +15,7 @@ import json, pathlib, collections, sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from build_org import heads, tls, ams, sales       # parses the targets workbook
 from store_tools import load_store
-DATA = pathlib.Path(__file__).resolve().parents[1] / 'data'
+DATA = pathlib.Path(__import__('os').environ['TT_DATA_DIR']) if __import__('os').environ.get('TT_DATA_DIR') else pathlib.Path(__file__).resolve().parents[1] / 'data'   # TT_DATA_DIR: another data folder (past months: data/history/<YYYY-MM>)
 store = load_store()
 rows = json.load(open(DATA / 'roster_rows.json')); am_of = {r[0]: r[2] for r in rows if len(r) < 9 or r[8] == 'am'}   # VP-only merchants count for no AM
 D = json.load(open(DATA / 'new_data_oct.json'))
@@ -33,7 +33,7 @@ asp, ptd, td, dsr = {}, {}, {}, {}
 for bid, (mpack, dpack) in store['p'].items():
     days = [list(map(int, s.split(','))) for s in dpack.split(';')]
     NDAYS = len(days) - PREV_LEN                                 # days of the current month in the pack
-    oc, sp_ = days[PREV_LEN:], days[:NDAYS]                      # current month so far / the same days of the previous month
+    oc, sp_ = days[PREV_LEN:], days[:min(NDAYS, PREV_LEN)]       # current month so far / the same days of the previous month (at most all of it: 31 Oct vs 30 Sep)
     if bid in NEW_IDS: oc = days[NWI:]                           # a new or reactivated merchant is measured from the 25th of last month (as in build_tracker_data.py)
     asp[bid] = [sum(d[5] for d in oc), sum(d[6] for d in oc), sum(d[4] for d in oc), sum(d[5] for d in sp_), sum(d[6] for d in sp_), sum(d[4] for d in sp_)]
     ptd[bid] = sum(d[3] for d in sp_); td[bid] = sum(d[3] for d in oc)
@@ -50,7 +50,14 @@ for a in ams: a['a'] = act[a['name']]
 
 srows = json.load(open(DATA / 'sales_rows_fp.json'))   # kind N = first pickup in this month's window, C = last month's first-pickup cohort, R = reactivations
 by = collections.defaultdict(lambda: {'N': [], 'C': [], 'R': []})
-for kind, sm, bid, name, fp, op, od, orv, sp in srows: by[sm.strip().lower()][kind].append([bid, name, fp, op, od, orv, sp])
+# VAS revenue of each sales merchant over the sales month (from its daily pack: field 6), for the VAS / shipping split of the sales ASP view
+_sm0 = datetime.date.fromisoformat(D['sales']['start']) if D.get('sales') else None
+_si = (_sm0 - _p0).days if _sm0 else None                       # index of the sales month's first day in the daily pack (the pack starts on the 1st of last month)
+_se = (datetime.date.fromisoformat(D['sales']['end']) - _p0).days + 1 if _sm0 else None   # ... and the day after its last day (a past month ends before the pack does)
+def sales_vas(bid):
+    if _si is None or bid not in store['p']: return 0
+    return sum(int(d.split(',')[6]) for d in store['p'][bid][1].split(';')[_si:_se])
+for kind, sm, bid, name, fp, op, od, orv, sp in srows: by[sm.strip().lower()][kind].append([bid, name, fp, op, od, orv, sp, sales_vas(bid)])
 for s in sales:
     v = by.get(s['name'].lower(), {'N': [], 'C': [], 'R': []}); N, C, R = v['N'], v['C'], v['R']
     # new pickups / delivered / revenue (the fresh-sales numbers) = new merchants + reactivations of the sales rep
@@ -70,7 +77,7 @@ fa = [a for a in ams if a['name'] == 'Farha Aly Saad'][0]; EXP['am_farha'] = dic
 EXP['tl_ahmed_saleh'] = rollup([a for a in ams if a['tlId'] == 't4'], [s for s in sales if s['tlId'] == 't4'])
 EXP['tl_mohamed_samir'] = rollup([a for a in ams if a['tlId'] == 't8'], [])
 EXP['tl_moataz'] = rollup([a for a in ams if a['tlId'] == 't7'], [])
-EXP['merchant_th'] = dict(zip(['rev', 'vas', 'dlv', 'prev', 'pvas', 'pdlv'], asp['ImbeR25m9']))
+EXP['merchant_th'] = dict(zip(['rev', 'vas', 'dlv', 'prev', 'pvas', 'pdlv'], asp.get('ImbeR25m9', [0] * 6)))   # test merchant (absent from some past months)
 
 out = lambda name, obj, **k: json.dump(obj, open(DATA / name, 'w', encoding='utf-8'), ensure_ascii=False, **k)
 out('ptd_sep1_4.json', ptd); out('td_oct1_4.json', td); out('merchant_asp.json', asp); out('merchant_dsr.json', dsr)

@@ -76,14 +76,15 @@ function OrgCard({ label, info, value, sub, accent, children }) {
     </div>
   );
 }
+const AM_PERIOD = NEW_DM(DATA.asOf.slice(0, 8) + "01") + " – " + NEW_DM(DATA.asOf);
 const ORG_INFO = {
-  pickups: "Portfolio pickups this month so far (Oct 1–4) vs the monthly target. Green = ahead of the share of the month already worked (" + ORG.wdElapsed + " of " + DATA.wdFull + " working days), red = behind.",
-  newPickups: "Pickups of this sales rep's new merchants and reactivations. New merchants count from the 25th of last month; reactivations (merchants active before, with no pickup in the previous 25th-to-25th month (the 25th of two months ago to the 24th of last month) and pickups again since the 25th of last month; their numbers count from the 25th of last month) count this month. New merchants are those whose FIRST pickup is in the new-merchant window, from the 25th of last month up to the 25th of this month (public.businesses.firstpickuppickedupat, the same date as the mart's joining date) and who have this sales rep as owner. Early in the month this is small by nature.",
-  fresh: "Pickups of the new merchants (counted from the 25th of last month) and the reactivations (merchants active before, with no pickup in the previous 25th-to-25th month (the 25th of two months ago to the 24th of last month) and pickups again since the 25th of last month; their numbers count from the 25th of last month) of the sales reps in this team (the 'Fresh Sales Target' in the sheet).",
-  asp: "ASP = (shipping revenue + VAS revenue) ÷ delivered parcels, Oct 1–4. The target is taken straight from the sheet, with no growth percentage. Green = at or above target.",
-  aspFresh: "ASP of this sales rep's new merchants and reactivations: (shipping revenue + VAS revenue) ÷ delivered parcels, Oct 1–4. Target from the sheet.",
-  retention: "Share of merchants that were active in September (any pickup) that already have a pickup in October. Provisional: many simply haven't picked up yet, so the figure rises through the month. Target = minimum retention from the sheet.",
-  churn: "Of the merchants these sales reps activated last month (first pickup in the previous window, from the 25th of two months ago up to the 25th of last month; owner as of the end-of-last-month snapshot in public.businesses_monthly_snapshot), the share with no pickup yet this month. Provisional until month end. Target = maximum churn: for Growth and Key sales the sheet's 'Churn%' column (0.81–0.86) is read as RETENTION, so max churn = 1 minus it (14–19%); the Startups unlabelled 0.25 is max churn 25%.",
+  pickups: "Portfolio pickups this calendar month so far (" + AM_PERIOD + ") vs the monthly target. New and reactivated merchants count from the 25th of last month. Green = ahead of the share of the month already worked (" + ORG.wdElapsed + " of " + DATA.wdFull + " working days), red = behind.",
+  newPickups: "Pickups of this sales rep's new merchants and reactivations in the sales month (" + SALES_PERIOD + "). New = first pickup in the sales month (public.businesses.firstpickuppickedupat) with this sales rep as owner. Reactivation = active before, no pickup in the previous sales month (" + SALES_PREV_PERIOD + ") and pickups again since " + NEW_DM(SALES_M.start || DATA.newFrom) + ". All their numbers count from the start of the sales month." + (SALES_TARGETS_NOTE ? " Target: " + SALES_TARGETS_NOTE + "." : ""),
+  fresh: "Pickups of the new merchants and reactivations of the sales reps in this team, in the sales month (" + SALES_PERIOD + "): the 'Fresh Sales Target' in the sheet." + (SALES_TARGETS_NOTE ? " Target: " + SALES_TARGETS_NOTE + "." : ""),
+  asp: "ASP = delivery revenue ÷ delivered parcels, this calendar month so far (" + AM_PERIOD + "; new and reactivated merchants from the 25th of last month). The target is taken straight from the sheet, with no growth percentage. Green = at or above target.",
+  aspFresh: "ASP of this sales rep's new merchants and reactivations in the sales month (" + SALES_PERIOD + "): delivery revenue ÷ delivered parcels. Target from the sheet." + (SALES_TARGETS_NOTE ? " " + SALES_TARGETS_NOTE + "." : ""),
+  retention: "Share of the merchants active last month (any pickup) that already have a pickup this month. Provisional: many simply haven't picked up yet, so the figure rises through the month. Target = minimum retention from the sheet.",
+  churn: "Of last sales month's new merchants of these sales reps (first pickup " + SALES_PREV_PERIOD + "), the share with no pickup yet in this sales month (since " + NEW_DM(SALES_M.start || DATA.newFrom) + "). Provisional until the sales month ends. Target = maximum churn: for Growth and Key sales the sheet's 'Churn%' column (0.81–0.86) is read as RETENTION, so max churn = 1 minus it (14–19%); the Startups unlabelled 0.25 is max churn 25%.",
 };
 
 function OrgScoreCards({ sc, kind, skipPickups }) {
@@ -149,6 +150,58 @@ function OrgTable({ title, info, rows, mode, onRow }) {
 function BrandMark() {
   return <span aria-hidden="true" style={{ width: 30, height: 30, borderRadius: 10, background: COLORS.brand, color: "#fff", display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><Target size={17} strokeWidth={2} /></span>;
 }
+// ---------- Month filter (home views): the current month and the 3 months before ----------
+// AM views list calendar months (1st to last day); the Sales level lists sales months (25th to 24th); VP, heads and team leaders list the
+// calendar month and say which sales month goes with it. A past month is a closed month: owners at the end of that month, today's team structure.
+function monthOptions(current) {
+  const salesSide = current === "sales";
+  return MONTH_LIST.filter((e) => (salesSide ? e.sales : e.am)).map((e) => ({
+    key: e.key,
+    label: salesSide ? e.sales : e.am + (current !== "am" && e.sales && e.sales !== e.am ? " · sales " + e.sales : ""),
+  }));
+}
+function MonthPicker({ current }) {
+  const opts = monthOptions(current);
+  useEffect(() => { if (IS_HISTORY && MONTH_SET && opts.length && !opts.some((o) => o.key === MONTH_KEY)) MONTH_SET("cur"); }, [current]);
+  if (!MONTH_SET || opts.length < 2) return null;
+  return (
+    <label style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+      <span style={UI.label}>Month</span>
+      <select data-testid="month-select" aria-label="Month" value={opts.some((o) => o.key === MONTH_KEY) ? MONTH_KEY : "cur"} onChange={(e) => MONTH_SET(e.target.value)} style={{ ...UI.input, fontWeight: 600, cursor: "pointer" }}>
+        {opts.map((o) => <option key={o.key} value={o.key}>{o.label}{o.key === "cur" ? " (current)" : ""}</option>)}
+      </select>
+      <InfoTip text="See the home view of an earlier month (up to 3 months back). AM views use the calendar month (1st to last day); the Sales level uses the sales month (25th of the month before to the 24th). A past month is closed: numbers for the whole month, merchants with the owner they had at the end of that month, targets from the targets table of that month ('no target' when the table has none), today's team structure. Live, Daily analysis, the portfolio overview and the merchant profile always show the current month." />
+    </label>
+  );
+}
+function HistoryBanner({ current }) {
+  if (!IS_HISTORY) return null;
+  const e = MONTH_LIST.find((x) => x.key === MONTH_KEY) || {};
+  const salesSide = current === "sales";
+  const text = salesSide ? "Closed sales month " + (e.sales || SALES_M.label) + ": " + SALES_PERIOD + "."
+    : "Closed month " + (e.am || DATA.month) + ": " + AM_PERIOD + (current !== "am" ? " · sales month " + SALES_PERIOD : "") + ".";
+  return (
+    <div data-testid="history-banner" role="status" style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", margin: "-8px 0 16px", padding: "9px 14px", borderRadius: 12, background: COLORS.panel, border: `1px solid ${COLORS.panelBorder}`, fontSize: 12.5, color: COLORS.text }}>
+      <CalendarDays size={15} strokeWidth={1.75} aria-hidden="true" />
+      <span><strong>{text}</strong> Owners at the end of that month; today's team structure; targets of that month.</span>
+      {MONTH_SET && <button onClick={() => MONTH_SET("cur")} style={UI.btnSmall}>Back to the current month</button>}
+    </div>
+  );
+}
+function HistoryOnlyNotice({ onBack, backLabel }) {
+  return (
+    <div style={{ background: COLORS.bg, color: COLORS.text, fontFamily: THEME.font, minHeight: "100%" }} className="tt-shell">
+      <div className="tt-wrap">
+        <button onClick={onBack} style={UI.btnSmall}>{backLabel || "← Back"}</button>
+        <div role="status" data-testid="history-only" style={{ maxWidth: 520, margin: "10vh auto 0", padding: "22px", background: COLORS.card, border: `1px solid ${COLORS.panelBorder}`, borderRadius: THEME.radius.card, textAlign: "center", lineHeight: 1.5 }}>
+          <div style={{ fontSize: 15, fontWeight: 700 }}>Current month only</div>
+          <div style={{ fontSize: 13, color: COLORS.textMuted, marginTop: 6 }}>This screen has no data for past months. Switch the month back to the current month to open it.</div>
+          {MONTH_SET && <button onClick={() => MONTH_SET("cur")} style={{ ...UI.btnSmall, marginTop: 12 }}>Back to the current month</button>}
+        </div>
+      </div>
+    </div>
+  );
+}
 function LevelBar({ nav, current }) {
   const sc = nav.scope;
   const pills = [];
@@ -157,7 +210,7 @@ function LevelBar({ nav, current }) {
   if (sc.tls.size) pills.push(["tl", "Team leaders"]);
   if (sc.sales.size) pills.push(["sales", "Sales"]);
   if (sc.ams.size) pills.push(["am", "AMs"]);
-  return (
+  return (<>
     <header className="tt-bar" style={{ marginBottom: 20 }}>
       <BrandMark />
       <span style={{ ...UI.label, marginRight: 4 }}>View level</span>
@@ -168,7 +221,8 @@ function LevelBar({ nav, current }) {
         <InfoTip text="VP is the company view; Heads has one tab per team; team leaders show their AMs and sales. Only the levels your access allows are shown." />
       </nav>
       <div className="tt-bar-actions">
-        {nav.openDaily && <button data-testid="daily-btn" onClick={() => nav.openDaily(current)} style={UI.btn}><CalendarDays size={15} strokeWidth={1.75} aria-hidden="true" />Daily analysis</button>}
+        <MonthPicker current={current} />
+        {nav.openDaily && !IS_HISTORY && current !== "sales" && <button data-testid="daily-btn" onClick={() => nav.openDaily(current)} style={UI.btn}><CalendarDays size={15} strokeWidth={1.75} aria-hidden="true" />Daily analysis</button>}
         {nav.openSimulator && <button data-testid="sim-btn" onClick={() => nav.openSimulator()} style={UI.btnPrimary}><Calculator size={15} strokeWidth={1.75} aria-hidden="true" />Pricing simulator</button>}
         {AUTH_ENABLED && (<>
           <span data-testid="user-chip" style={{ fontSize: 12.5, color: COLORS.text }}><strong>{nav.session.name}</strong><span style={{ color: COLORS.textMuted }}> · {authRoleOf(nav.session)}</span></span>
@@ -176,7 +230,8 @@ function LevelBar({ nav, current }) {
           <button onClick={() => nav.signOut()} style={UI.btnSmall}><LogOut size={14} strokeWidth={1.75} aria-hidden="true" />Sign out</button></>)}
       </div>
     </header>
-  );
+    <HistoryBanner current={current} />
+  </>);
 }
 function OrgCrumbs({ items }) {
   return <nav aria-label="Breadcrumb" style={{ fontSize: 12, color: COLORS.textMuted, marginBottom: 8, display: "flex", alignItems: "center", flexWrap: "wrap", gap: 4 }}>{items.map((it, i) => (<span key={i} style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>{i > 0 && <ChevronRight size={13} strokeWidth={1.75} color={COLORS.icon} aria-hidden="true" />}{it.onClick ? <span role="link" tabIndex={0} onClick={it.onClick} onKeyDown={(ev) => { if (ev.key === "Enter") it.onClick(); }} style={{ color: COLORS.navy, fontWeight: 500, cursor: "pointer" }}>{it.label}</span> : <strong style={{ color: COLORS.text, fontWeight: 600 }}>{it.label}</strong>}</span>))}</nav>;
@@ -210,56 +265,52 @@ function SalesScreen({ nav }) {
   const [openId, setOpenId] = useState(null);
   const [pfOpen, setPfOpen] = useState(false);
   const [profM, setProfM] = useState(null); // merchant profile opened from the table (same as the AM view)
-  const [cmp, setCmp] = useState("prev"); // pickups table: "prev" = against last month, "target" = against the rep's monthly target
+  // Sales month rules: every number runs from the start of the sales month (the 25th) to the as-of day; no comparison with last month;
+  // merchants are only New, Reactivations and Churned (last sales month's new merchants with no pickup yet this sales month).
   const sc = orgScore("sales", s), g = sc.g;
   const p = sc.pickups, a = sc.asp, ch = sc.churn;
-  const el = DATA.wdElapsed, full = DATA.wdFull, rem = Math.max(0, full - el);
+  const el = SALES_M.wdElapsed, full = SALES_M.wdFull, rem = Math.max(0, full - el);
   const goal = p.target || 0, pk = p.actual, ofTarget = goal ? pk / goal : 0, col = ofTarget >= 1 ? COLORS.teal : COLORS.coral;
   const avgDaily = el ? pk / el : 0, run = pk + avgDaily * rem, runPct = goal ? run / goal : 0;
-  const prevEnd = new Date(new Date(DATA.asOf.slice(0, 8) + "01T00:00:00Z").getTime() - 864e5).toISOString().slice(0, 10);
   const all = [
-    ...s.newList.map((r) => ({ id: r[0], name: r[1], fp: r[2], mtd: r[3], dl: r[4], rev: r[5], prev: null, group: "New", status: "New" })),
-    ...s.cohortList.map((r) => ({ id: r[0], name: r[1], fp: r[2], mtd: r[3], dl: r[4], rev: r[5], prev: r[6], group: "Last month's new", status: r[3] > 0 ? "Active" : "Churned" })),
-    ...(s.reactList || []).map((r) => ({ id: r[0], name: r[1], fp: r[2], mtd: r[3], dl: r[4], rev: r[5], prev: r[6], group: "Reactivation", status: "Reactivation" })),
+    ...s.newList.map((r) => ({ id: r[0], name: r[1], fp: r[2], mtd: r[3], dl: r[4], rev: r[5], vas: r[7] || 0, group: "New", status: "New" })),
+    ...(s.reactList || []).map((r) => ({ id: r[0], name: r[1], fp: r[2], mtd: r[3], dl: r[4], rev: r[5], vas: r[7] || 0, group: "Reactivation", status: "Reactivation" })),
+    ...s.cohortList.filter((r) => !(r[3] > 0)).map((r) => ({ id: r[0], name: r[1], fp: r[2], mtd: 0, dl: r[4], rev: r[5], vas: r[7] || 0, group: "Churned", status: "Churned" })),
   ].map((r) => {
-    const mtdAvg = r.group === "New" && DATA.newFrom ? r.mtd / salesWorkingDays(DATA.newFrom, DATA.asOf) : el ? r.mtd / el : 0, prevAvg = r.prev == null ? null : r.prev / salesWorkingDays(r.fp, prevEnd);
-    const delta = prevAvg == null ? null : mtdAvg - prevAvg, gr = prevAvg > 0 ? (delta / prevAvg) * 100 : null;
-    const standing = r.group === "New" ? "New" : r.group === "Reactivation" ? "Reactivation" : r.mtd <= 0 ? "Churned" : gr == null ? "Stable" : gr >= GROWTH_THRESHOLD_PCT ? "Grower" : gr <= -GROWTH_THRESHOLD_PCT ? "Dropper" : "Stable";   // same ±15% rule as the AM view
-    return { ...r, standing, mtdAvg, prevAvg, delta, gr, run: r.mtd + mtdAvg * rem, asp: r.dl ? r.rev / r.dl : null, ofGoal: goal ? r.mtd / goal : null, shareP: pk ? r.mtd / pk : null, runOfGoal: goal ? (r.mtd + mtdAvg * rem) / goal : null };
+    const mtdAvg = el ? r.mtd / el : 0;
+    return { ...r, standing: r.status, mtdAvg, run: r.mtd + mtdAvg * rem, asp: r.dl ? r.rev / r.dl : null, ofGoal: goal ? r.mtd / goal : null, shareP: pk ? r.mtd / pk : null, runOfGoal: goal ? (r.mtd + mtdAvg * rem) / goal : null };
   });
   const t = s.tlId ? ORG_TL[s.tlId] : null, h = ORG_HEAD[s.headId];
   const match = (r) => (stF === "all" || r.standing === stF) && (!fid || r.id.toLowerCase().includes(fid.toLowerCase())) && (!fname || String(r.name).toLowerCase().includes(fname.toLowerCase()));
   const shown = all.filter(match);
-  // ASP view: the same gap-contribution logic as the AM view, against this sales rep's ASP target
-  const T = s.t.asp, elig = all.filter((r) => r.dl > 0), D = elig.reduce((x, r) => x + r.dl, 0), REV = elig.reduce((x, r) => x + r.rev, 0), P = D ? REV / D : null;
+  // ASP view: the same gap-contribution logic as the AM view, against this sales rep's ASP target, on the sales month only (no previous period)
+  const T = s.t.asp;
   const leadById = useMemo(() => new Map(LEAD_ROWS.map((x) => [x.id, x])), []);
-  const aspBase = all.map((r) => { const L = leadById.get(r.id); return { ...r, aspDlv: r.dl || 0, aspRev: r.rev || 0, aspVas: L ? L.aspVas || 0 : 0, pDlv: L ? L.pDlv || 0 : 0, pRev: L ? L.pRev || 0 : 0 }; });
-  const aspC = aspContext(aspBase, s.name, T);
+  const aspBase = all.map((r) => ({ ...r, aspDlv: r.dl || 0, aspRev: r.rev || 0, aspVas: r.vas || 0, pDlv: 0, pRev: 0, pVas: 0 }));
+  const aspC = aspContext(aspBase, s.name, T, SALES_PERIOD);
   const aspRows = aspBase.filter(match).map((r) => aspFields(r, aspC));
   const keyOf = (r, k) => (k === "name" ? r.name : k === "group" ? r.group : k === "status" ? r.status : k === "fp" ? r.fp : r[k]);
   const sorted = (list) => list.slice().sort((x, y) => { const u = keyOf(x, sortKey), v = keyOf(y, sortKey); if (u == null && v == null) return 0; if (u == null) return 1; if (v == null) return -1; return typeof u === "string" ? (sortDir === "asc" ? 1 : -1) * u.localeCompare(v) : (sortDir === "asc" ? 1 : -1) * (u - v); });
   const onSort = (k) => { if (sortKey === k) setSortDir(sortDir === "asc" ? "desc" : "asc"); else { setSortKey(k); setSortDir("desc"); } };
   const inp = { padding: "8px 12px", borderRadius: 12, border: `1px solid ${COLORS.panelBorder2}`, fontSize: 12.5, minWidth: 170, background: COLORS.panel };
   const mono = { padding: "9px 14px", textAlign: "right", fontFamily: THEME.font, whiteSpace: "nowrap" };
-  const sgn = (v, d) => (v == null ? "—" : (v >= 0 ? "+" : "−") + fmt(Math.abs(v), d));
-  const dcol = (v) => (v == null ? COLORS.textFaint : v >= 0 ? COLORS.teal : COLORS.coral);
-  const nameCell = (r, open) => (<td style={{ padding: "9px 14px", fontSize: 12.5, color: COLORS.text, maxWidth: 240 }}><span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>{open ? <ChevronDown size={13} color={COLORS.textFaint} /> : <ChevronRight size={13} color={COLORS.textFaint} />}<button onClick={(e) => { e.stopPropagation(); openProfile(r); }} title="Open merchant profile" style={{ color: COLORS.navy, fontWeight: 600, background: "none", border: "none", padding: 0, cursor: "pointer", font: "inherit", textAlign: "left" }}>{r.name}</button></span><div style={{ fontSize: 10.5, color: COLORS.textFaint, marginLeft: 18 }}>{r.group} · first pickup {r.fp}</div></td>);
+  const nameCell = (r, open) => (<td style={{ padding: "9px 14px", fontSize: 12.5, color: COLORS.text, maxWidth: 240 }}><span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>{open ? <ChevronDown size={13} color={COLORS.textFaint} /> : <ChevronRight size={13} color={COLORS.textFaint} />}<button onClick={(e) => { e.stopPropagation(); openProfile(r); }} title="Open merchant profile" style={{ color: COLORS.navy, fontWeight: 600, background: "none", border: "none", padding: 0, cursor: "pointer", textAlign: "left", fontSize: 12.5, textDecoration: "underline", textUnderlineOffset: 2 }}>{r.name}</button></span></td>);
   const drill = (r, cols) => (
     <tr><td colSpan={cols} style={{ padding: 0, borderTop: `1px solid ${COLORS.panelBorder}` }}>
       <div style={{ padding: "14px 20px 16px 38px", background: COLORS.card, fontSize: 12.5, color: COLORS.textMuted, lineHeight: 1.7 }}>
-        <div>Business ID: <strong style={{ color: COLORS.text, fontFamily: THEME.font }}>{r.id}</strong> · first pickup <strong style={{ color: COLORS.text }}>{r.fp}</strong> · {r.group === "New" ? <span style={{ color: COLORS.purple }}>New this month: no history to compare with yet.</span> : r.group === "Reactivation" ? <span style={{ color: COLORS.teal }}>Reactivated: no pickup from the 25th of two months ago to the 24th of last month, back since the 25th of last month (counted from that day).</span> : <span>acquired last month (owner as of the end-of-month snapshot).</span>}</div>
-        <div>This month so far: <strong style={{ color: COLORS.text }}>{fmt(r.mtd)}</strong> pickups ({fmt(r.mtdAvg, 1)} per working day), <strong style={{ color: COLORS.text }}>{fmt(r.dl)}</strong> delivered parcels, revenue <strong style={{ color: COLORS.text }}>{fmt(r.rev)}</strong> EGP, ASP <strong style={{ color: COLORS.text }}>{r.asp == null ? "—" : fmt(r.asp, 2)}</strong>.</div>
-        {r.prev != null && <div>Last month: <strong style={{ color: COLORS.text }}>{fmt(r.prev)}</strong> pickups in total, about {fmt(r.prevAvg, 1)} per working day from the first pickup. {r.status === "Churned" ? <span style={{ color: COLORS.coral }}>No pickup yet this month (provisional until month end).</span> : null}</div>}
+        <div>Business ID: <strong style={{ color: COLORS.text, fontFamily: THEME.font }}>{r.id}</strong> · first pickup <strong style={{ color: COLORS.text }}>{r.fp}</strong> · {r.group === "New" ? <span style={{ color: COLORS.purple }}>New in this sales month ({SALES_NEW_PHRASE}).</span> : r.group === "Reactivation" ? <span style={{ color: COLORS.teal }}>Reactivated: no pickup in the previous sales month ({SALES_PREV_PERIOD}), back since {NEW_DM(SALES_M.start)}.</span> : <span style={{ color: COLORS.coral }}>Churned: new in the previous sales month ({SALES_PREV_PERIOD}), no pickup yet in this sales month (provisional until {NEW_DM(SALES_M.end)}).</span>}</div>
+        <div>This sales month so far ({SALES_PERIOD}): <strong style={{ color: COLORS.text }}>{fmt(r.mtd)}</strong> pickups ({fmt(r.mtdAvg, 1)} per working day), <strong style={{ color: COLORS.text }}>{fmt(r.dl)}</strong> delivered parcels, revenue <strong style={{ color: COLORS.text }}>{fmt(r.rev)}</strong> EGP, ASP <strong style={{ color: COLORS.text }}>{r.asp == null ? "—" : fmt(r.asp, 2)}</strong>.</div>
       </div>
     </td></tr>);
-  if (profM) return <MerchantProfileScreen merchant={profM} onBack={() => setProfM(null)} backLabel="Back to the sales view" />;
+  if (profM) return <MerchantProfileScreen merchant={profM} onBack={() => setProfM(null)} backLabel="Back to the sales view" period="sales" />;
   const openProfile = (r) => { const L = leadById.get(r.id); setProfM(L ? { ...L, am: L.amName } : { id: r.id, name: r.name, am: s.name, seg: "", jd: r.fp }); };
   if (pfOpen) {
     const byId = new Map(LEAD_ROWS.map((r) => [r.id, r]));
-    const pfm = all.map((r) => byId.get(r.id)).filter(Boolean);
+    const pfm = all.map((r) => byId.get(r.id) || { id: r.id, name: r.name, amName: "", seg: "", jd: r.fp }).filter(Boolean);
     const pfAn = { ...mpSubsetAnalysis(pfm), synthetic: true };
-    return <PortfolioScreen am={s.name} amData={{ target: goal, team: s.team, base: pfm.length, kind: "sales", skipped: all.length - pfm.length }} analysis={pfAn} onBack={() => setPfOpen(false)} />;
+    return <PortfolioScreen am={s.name} amData={{ target: goal, team: s.team, base: pfm.length, kind: "sales", skipped: 0, statusOf: new Map(all.map((r) => [r.id, r.status])) }} analysis={pfAn} onBack={() => setPfOpen(false)} period="sales" />;
   }
+  const nNew = all.filter((r) => r.status === "New").length, nReact = all.filter((r) => r.status === "Reactivation").length, nChurn = all.filter((r) => r.status === "Churned").length;
   return (
     <OrgShell nav={nav} current="sales">
       <OrgCrumbs items={leadCrumbs(nav, s.headId, s.tlId, s.name)} />
@@ -267,20 +318,16 @@ function SalesScreen({ nav }) {
         <OrgSelect value={s.id} onChange={(id) => { nav.go("sales", id); setOpenId(null); }} options={nav.allowedSales.map((x) => ({ value: x.id, label: x.name }))} />
         <button onClick={() => setPfOpen(true)} style={{ ...UI.btn, color: COLORS.navy }}>Portfolio overview<ArrowRight size={15} strokeWidth={1.75} aria-hidden="true" /></button>
       </div>
-      <div style={{ color: COLORS.textMuted, fontSize: 13, margin: "6px 0 18px" }}>sales · {s.team} · {all.length} merchants (new this month, reactivations and last month's acquisitions) · data as of {DATA.asOf}</div>
-      <AchievementBar pct={ofTarget * 100} detail={fmt(pk) + " of " + fmt(goal) + " new pickups"} />
+      <div data-testid="sales-period" style={{ color: COLORS.textMuted, fontSize: 13, margin: "6px 0 18px" }}>sales · {s.team} · sales month {SALES_M.label} ({SALES_PERIOD}, {el} of {full} working days) · {all.length} merchants (new, reactivations and churned from last sales month's new) · data as of {DATA.asOf}{SALES_TARGETS_NOTE ? " · " + SALES_TARGETS_NOTE : ""}</div>
+      <AchievementBar pct={goal ? ofTarget * 100 : null} detail={goal ? fmt(pk) + " of " + fmt(goal) + " new pickups" : fmt(pk) + " new pickups"} />
       <TargetSections sc={sc} kind="sales" ent={s} over={{ actual: pk, target: goal, avgDaily, projected: run, projPct: runPct, needDaily: goal / full }} />
-      <SectionLabel>Merchants &middot; growers, droppers, stable, churned, new, reactivations (adds up to {all.length})</SectionLabel>
+      <SectionLabel>Merchants &middot; new, reactivations and churned (adds up to {all.length})</SectionLabel>
       <div className="tt-kpis" style={{ ...UI.card, display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 160px), 1fr))", gap: 12, marginBottom: 22 }}>
-        {[["Growers", "Grower", COLORS.teal, "GR +15% or more", "Last month's new merchants whose average per working day this month is at least 15% above last month's."],
-          ["Droppers", "Dropper", COLORS.coral, "GR -15% or less", "Last month's new merchants whose average per working day this month is at least 15% below last month's."],
-          ["Stable", "Stable", COLORS.blue, "GR between -15% and +15%", "Last month's new merchants within 15% of last month's average per working day."],
-          ["Churned", "Churned", COLORS.slate, "no pickups this month yet", "Last month's new merchants with no pickup yet this month. Provisional until month end."],
-          ["New", "New", COLORS.purple, NEW_PHRASE, "Merchants with a " + NEW_RULE + " and who have this sales rep as owner."],
-          ["Reactivations", "Reactivation", COLORS.chart, "back since the 25th", "Merchants of this sales rep " + "active before, with no pickup in the previous 25th-to-25th month (the 25th of two months ago to the 24th of last month) and pickups again since the 25th of last month; their numbers count from the 25th of last month." + " Their numbers count in the new pickups and the ASP."]].map(([l, k, c, sub, info]) => {
-          const n = all.filter((r) => r.standing === k).length;
-          return <StatCard key={k} info={info} label={l} value={n} sub={fmt((n / (all.length || 1)) * 100, 0) + "% of merchants · " + sub} accent={c} />;
-        })}
+        {[["New", "New", COLORS.purple, SALES_NEW_PHRASE, "Merchants whose first pickup is in this sales month (" + SALES_PERIOD + ") and who have this sales rep as owner.", nNew],
+          ["Reactivations", "Reactivation", COLORS.chart, "back since " + NEW_DM(SALES_M.start), "Merchants of this sales rep that were active before, with no pickup in the previous sales month (" + SALES_PREV_PERIOD + ") and pickups again since " + NEW_DM(SALES_M.start) + ". Their numbers count in the new pickups and the ASP.", nReact],
+          ["Churned", "Churned", COLORS.slate, "last sales month's new, no pickup yet", "Merchants that were new in the previous sales month (first pickup " + SALES_PREV_PERIOD + ") and have no pickup yet in this sales month. Provisional until " + NEW_DM(SALES_M.end) + ".", nChurn]].map(([l, k, c, sub, info, n]) => (
+          <StatCard key={k} info={info} label={l} value={n} sub={fmt((n / (all.length || 1)) * 100, 0) + "% of merchants · " + sub} accent={c} />
+        ))}
       </div>
       {pk < goal && goal > 0 && (
         <div style={{ display: "flex", alignItems: "baseline", gap: 10, padding: "14px 16px", borderRadius: 10, marginBottom: 22, background: COLORS.coralDim, border: `1px solid ${COLORS.coral}` }}>
@@ -291,71 +338,44 @@ function SalesScreen({ nav }) {
       <SectionLabel>Merchant detail &middot; click a row for more</SectionLabel>
       <div style={{ display: "flex", gap: 6, alignItems: "center", margin: "-6px 0 10px", flexWrap: "wrap" }}>
         {[["pickups", "Pickups"], ["asp", "ASP"]].map(([k, l]) => (
-          <button key={k} onClick={() => { setView(k); setSortKey(k === "asp" ? "aspGapC" : "mtdAvg"); setSortDir(k === "asp" ? "asc" : "desc"); setOpenId(null); }} style={UI.pill(view === k)}>{l}</button>
+          <button key={k} onClick={() => { setView(k); setSortKey(k === "asp" ? "aspGapC" : "mtd"); setSortDir(k === "asp" ? "asc" : "desc"); setOpenId(null); }} style={UI.pill(view === k)}>{l}</button>
         ))}
-        <InfoTip text="Switch the table between pickups and ASP. ASP = (shipping revenue + VAS revenue) ÷ delivered parcels, Oct 1–4, against this sales rep's ASP target." />
+        <InfoTip text={"Switch the table between pickups and ASP. ASP = delivery revenue ÷ delivered parcels, sales month so far (" + SALES_PERIOD + "), against this sales rep's ASP target."} />
         <span style={{ flex: 1 }} />
         <span style={{ fontSize: 12, color: COLORS.textMuted }}>Search:</span>
         <input value={fid} onChange={(e) => setFid(e.target.value)} placeholder="Business ID" style={inp} />
         <input value={fname} onChange={(e) => setFname(e.target.value)} placeholder="Business name" style={inp} />
-        <StatusFilter value={stF} onChange={(v) => { setStF(v); setOpenId(null); }} rows={all} />
+        <StatusFilter value={stF} onChange={(v) => { setStF(v); setOpenId(null); }} rows={all} options={SALES_STATUS_FILTERS} />
         {(fid || fname || stF !== "all") && <button onClick={() => { setFid(""); setFname(""); setStF("all"); }} style={{ fontSize: 12, padding: "6px 10px", borderRadius: 12, border: `1px solid ${COLORS.panelBorder2}`, background: COLORS.panel, cursor: "pointer" }}>Clear</button>}
       </div>
-      {view === "pickups" && (
-        <div style={{ display: "flex", gap: 6, alignItems: "center", margin: "0 0 10px" }}>
-          <span style={{ fontSize: 11.5, color: COLORS.textFaint, marginRight: 2 }}>Compare with</span>
-          {[["prev", "Last month"], ["target", "Merchants contribution"]].map(([k, l]) => (
-            <button key={k} onClick={() => { setCmp(k); setSortKey(k === "target" ? "mtd" : "mtdAvg"); setSortDir("desc"); setOpenId(null); }} style={UI.pill(cmp === k)}>{l}</button>
-          ))}
-          <InfoTip text="Last month: this month's average per working day against last month's, with GR % and run rate. Merchants contribution: how much of this sales rep's monthly new-pickups target each merchant brings. Sales merchants have no weight of their own, so the table shows each merchant's share of the rep's target." />
-        </div>
-      )}
       {view === "pickups" ? (
         <div style={{ ...UI.surface, overflow: "hidden", marginBottom: 14 }}>
           <div style={{ maxHeight: 520, overflow: "auto" }}>
-            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+            <table data-testid="sales-table" style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
               <thead><tr style={{ position: "sticky", top: 0, background: COLORS.card, zIndex: 1 }}>
                 <Th onClick={() => onSort("name")} active={sortKey === "name"} dir={sortDir}>Merchant</Th>
-                {cmp === "target" ? (<>
-                <Th onClick={() => onSort("mtd")} active={sortKey === "mtd"} dir={sortDir} align="right">MTD total volume</Th>
+                <Th onClick={() => onSort("mtd")} active={sortKey === "mtd"} dir={sortDir} align="right">Sales-month volume</Th>
+                <Th onClick={() => onSort("mtdAvg")} active={sortKey === "mtdAvg"} dir={sortDir} align="right">Avg daily</Th>
                 <Th onClick={() => onSort("ofGoal")} active={sortKey === "ofGoal"} dir={sortDir} align="right">% of rep target</Th>
                 <Th onClick={() => onSort("shareP")} active={sortKey === "shareP"} dir={sortDir} align="right">Share of rep pickups</Th>
                 <Th onClick={() => onSort("run")} active={sortKey === "run"} dir={sortDir} align="right">Run rate</Th>
                 <Th onClick={() => onSort("runOfGoal")} active={sortKey === "runOfGoal"} dir={sortDir} align="right">Run rate % of target</Th>
-                </>) : (<>
-                <Th onClick={() => onSort("mtdAvg")} active={sortKey === "mtdAvg"} dir={sortDir} align="right">MTD avg daily</Th>
-                <Th onClick={() => onSort("prevAvg")} active={sortKey === "prevAvg"} dir={sortDir} align="right">Last month avg daily</Th>
-                <Th onClick={() => onSort("delta")} active={sortKey === "delta"} dir={sortDir} align="right">Delta</Th>
-                <Th onClick={() => onSort("gr")} active={sortKey === "gr"} dir={sortDir} align="right">GR %</Th>
-                <Th onClick={() => onSort("mtd")} active={sortKey === "mtd"} dir={sortDir} align="right">MTD total volume</Th>
-                <Th onClick={() => onSort("prev")} active={sortKey === "prev"} dir={sortDir} align="right">Last month total volume</Th>
-                <Th onClick={() => onSort("run")} active={sortKey === "run"} dir={sortDir} align="right">Run rate</Th>
-                </>)}
                 <Th onClick={() => onSort("status")} active={sortKey === "status"} dir={sortDir} align="right">Status</Th>
               </tr></thead>
               <tbody>
-                {shown.length === 0 ? <tr><td colSpan={cmp === "target" ? 7 : 9} style={{ padding: 16, textAlign: "center", color: COLORS.textFaint }}>No merchants</td></tr> : sorted(shown).map((r) => (
+                {shown.length === 0 ? <tr><td colSpan={8} style={{ padding: 16, textAlign: "center", color: COLORS.textFaint }}>No merchants</td></tr> : sorted(shown).map((r) => (
                   <React.Fragment key={r.id}>
                     <tr onClick={() => setOpenId(openId === r.id ? null : r.id)} style={{ borderTop: `1px solid ${COLORS.panelBorder}`, cursor: "pointer", background: openId === r.id ? THEME.color.navyTint : "transparent" }}>
                       {nameCell(r, openId === r.id)}
-                      {cmp === "target" ? (<>
                       <td style={mono}>{fmt(r.mtd)}</td>
+                      <td style={{ ...mono, color: COLORS.textMuted }}>{fmt(r.mtdAvg, 1)}</td>
                       <td style={{ ...mono, color: COLORS.textMuted }}>{r.ofGoal == null ? "—" : fmt(r.ofGoal * 100, 2) + "%"}</td>
                       <td style={{ ...mono, color: COLORS.textMuted }}>{r.shareP == null ? "—" : fmt(r.shareP * 100, 1) + "%"}</td>
                       <td style={{ ...mono, color: COLORS.textMuted }}>{fmt(r.run, 0)}</td>
                       <td style={{ ...mono, color: COLORS.textMuted }}>{r.runOfGoal == null ? "—" : fmt(r.runOfGoal * 100, 2) + "%"}</td>
-                      </>) : (<>
-                      <td style={mono}>{fmt(r.mtdAvg, 1)}</td>
-                      <td style={{ ...mono, color: COLORS.textMuted }}>{r.prevAvg == null ? "—" : fmt(r.prevAvg, 1)}</td>
-                      <td style={{ ...mono, color: dcol(r.delta) }}>{sgn(r.delta, 1)}</td>
-                      <td style={{ ...mono, color: dcol(r.gr) }}>{r.gr == null ? "—" : sgn(r.gr, 1) + "%"}</td>
-                      <td style={{ ...mono, color: COLORS.textMuted }}>{fmt(r.mtd)}</td>
-                      <td style={{ ...mono, color: COLORS.textMuted }}>{r.prev == null ? "—" : fmt(r.prev)}</td>
-                      <td style={{ ...mono, color: COLORS.textMuted }}>{fmt(r.run, 0)}</td>
-                      </>)}
                       <td style={{ padding: "9px 14px", textAlign: "right" }}><CategoryBadge category={r.status} /></td>
                     </tr>
-                    {openId === r.id && drill(r, cmp === "target" ? 7 : 9)}
+                    {openId === r.id && drill(r, 8)}
                   </React.Fragment>
                 ))}
               </tbody>
@@ -363,11 +383,11 @@ function SalesScreen({ nav }) {
           </div>
         </div>
       ) : (
-        <AspMerchantTable rows={sorted(aspRows)} sortKey={sortKey} sortDir={sortDir} onSort={onSort} amName={s.name} target={T} onOpenMerchant={openProfile} />
+        <AspMerchantTable rows={sorted(aspRows)} sortKey={sortKey} sortDir={sortDir} onSort={onSort} amName={s.name} target={T} onOpenMerchant={openProfile} noPrev />
       )}
       <div style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 12, color: COLORS.textFaint, padding: "10px 4px", lineHeight: 1.5 }}>
         <Info size={14} style={{ marginTop: 2, flexShrink: 0 }} />
-        <span>New merchants have no last-month baseline, so Delta and GR % show &mdash; for them. For last month's acquisitions, "Last month" is their pickups in last month divided by the working days from their first pickup to the month end, compared with this month's pickups per working day so far. Churned = no pickup yet this month (provisional). Run rate = MTD pickups + MTD avg daily &times; the remaining working days.</span>
+        <span>Sales month {SALES_M.label}: {SALES_PERIOD}. Every number counts from {NEW_DM(SALES_M.start)} to {NEW_DM(DATA.asOf < SALES_M.end ? DATA.asOf : SALES_M.end)} ({el} of {full} working days, Fridays excluded); there is no comparison with last month. Churned = new in the previous sales month ({SALES_PREV_PERIOD}) with no pickup yet in this one (provisional). Run rate = sales-month pickups + avg daily &times; the remaining working days of the sales month ({rem}).</span>
       </div>
     </OrgShell>
   );
@@ -389,7 +409,7 @@ function AmScoreCards({ amName, an }) {
 //   ASP Gap Contribution = Parcel Share x (Merchant ASP - Target ASP)        (the column adds up to Portfolio ASP - Target ASP)
 //   Revenue Gap to Target = (Target ASP - Merchant ASP) x merchant parcels   (positive = extra revenue needed at the same volume)
 //   Merchant Group = parcel share >= / < the MEDIAN parcel share of eligible merchants  x  ASP >= / < target
-function aspContext(merchants, amName, target) {
+function aspContext(merchants, amName, target, period) {   // period: label of the days measured (sales views: the sales month; default: this calendar month so far)
   const am = ORG_AM[amName];
   const dl = (x) => x.aspDlv || 0, rv = (x) => x.aspRev || 0;
   const vasRev = (x) => (x.aspVasRev != null ? x.aspVasRev : x.aspVas) || 0;           // raw VAS revenue (rows may be raw or already enriched)
@@ -400,7 +420,7 @@ function aspContext(merchants, amName, target) {
   const median = shares.length ? (shares.length % 2 ? shares[h] : (shares[h - 1] + shares[h]) / 2) : null;
   const vasAsps = elig.map((x) => vasRev(x) / dl(x)).sort((p, q) => p - q);
   return {
-    target: target !== undefined ? target : am ? am.t.asp : null, D, REV, asp: D > 0 ? REV / D : null, median, nElig: elig.length, nAll: merchants.length,
+    period: period || AM_PERIOD, noPrev: !!period, target: target !== undefined ? target : am ? am.t.asp : null, D, REV, asp: D > 0 ? REV / D : null, median, nElig: elig.length, nAll: merchants.length,
     vasAvg: D > 0 ? VAS / D : null, shipAvg: D > 0 ? (REV - VAS) / D : null, vasP75: vasAsps.length ? vasAsps[Math.ceil(0.75 * vasAsps.length) - 1] : null,
   };
 }
@@ -469,8 +489,8 @@ function AspSummary({ rows, c, an }) {
   return (
     <div>
       <div className="tt-kpis" style={{ ...UI.card, display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 190px), 1fr))", gap: 12, marginBottom: 12 }}>
-        <OrgCard label="Total revenues" info="Total delivery revenue of the merchants with at least one delivered parcel, Oct 1–4 (EGP)." value={fmt(c.REV)} sub="EGP" />
-        <OrgCard label="Delivered parcels" info="Delivered parcels of the eligible merchants, Oct 1–4." value={fmt(c.D)} sub={c.nElig + " eligible of " + c.nAll + " merchants"} />
+        <OrgCard label="Total revenues" info={"Total delivery revenue of the merchants with at least one delivered parcel, " + c.period + " (EGP)."} value={fmt(c.REV)} sub="EGP" />
+        <OrgCard label="Delivered parcels" info={"Delivered parcels of the eligible merchants, " + c.period + "."} value={fmt(c.D)} sub={c.nElig + " eligible of " + c.nAll + " merchants"} />
         <OrgCard label="Portfolio ASP" info="Total revenues ÷ total delivered parcels. Never the simple average of the merchants' ASPs." value={fmt(c.asp, 2)} accent={gap >= 0 ? COLORS.teal : COLORS.coral} sub={"target " + fmt(T, 2)} />
         <OrgCard label="Net ASP gap" info="Portfolio ASP minus target ASP, in EGP per parcel. It is the total of the ASP Gap Contribution column: each merchant is responsible for a part of it." value={aspSgn(gap, 2)} accent={gap >= 0 ? COLORS.teal : COLORS.coral} sub={gap >= 0 ? "at or above target" : "portfolio is " + fmt(Math.abs(gap), 2) + " EGP per parcel short"} />
       </div>
@@ -569,10 +589,10 @@ function AspDrilldown({ m, c }) {
       <div style={{ marginBottom: 8, fontSize: 12.5 }}>Business ID: <strong style={{ color: COLORS.text, ...mono }}>{m.id}</strong></div>
       {body}
       <details style={{ marginTop: 14 }}>
-        <summary style={{ cursor: "pointer", fontWeight: 700, fontSize: 12.5, color: COLORS.text }}>Numbers behind it (Oct 1–4 vs Sep 1–4)</summary>
+        <summary style={{ cursor: "pointer", fontWeight: 700, fontSize: 12.5, color: COLORS.text }}>Numbers behind it ({c && c.noPrev ? c.period : (c ? c.period : AM_PERIOD) + " vs the same days of last month"})</summary>
         <div style={{ marginTop: 6 }}>
           {[["Delivered parcels", fmt(m.aspDlv || 0), fmt(pdl)], ["Delivery revenue (EGP)", fmt(m.aspRev || 0), fmt(m.pRev || 0)], ["   of which shipping", fmt((m.aspRev || 0) - (m.aspVasRev || 0)), fmt((m.pRev || 0) - (m.pVas || 0))], ["   of which VAS", fmt(m.aspVasRev || 0), fmt(m.pVas || 0)], ["Merchant ASP", dash(m.aspTotal, 2), dash(m.aspPrev, 2)], ["Shipping ASP", dash(m.aspShip, 2), pdl > 0 ? fmt(((m.pRev || 0) - (m.pVas || 0)) / pdl, 2) : "—"], ["VAS ASP", dash(m.aspVas, 2), pdl > 0 ? fmt((m.pVas || 0) / pdl, 2) : "—"]].map(([l, x, y]) => (
-            <div key={l} style={{ display: "grid", gridTemplateColumns: "210px 120px 130px", gap: 8, fontSize: 12.5, padding: "2px 0" }}><span>{l}</span><strong style={mono}>{x}</strong><span style={{ ...mono, color: COLORS.textFaint }}>{y}</span></div>
+            <div key={l} style={{ display: "grid", gridTemplateColumns: "210px 120px 130px", gap: 8, fontSize: 12.5, padding: "2px 0" }}><span>{l}</span><strong style={mono}>{x}</strong>{!(c && c.noPrev) && <span style={{ ...mono, color: COLORS.textFaint }}>{y}</span>}</div>
           ))}
         </div>
       </details>
@@ -588,12 +608,12 @@ function AspHowTo({ rows, c }) {
       <div style={{ padding: "7px 10px", marginBottom: 6, background: COLORS.bg, border: `1px solid ${COLORS.panelBorder}`, borderRadius: 8, color: COLORS.text }}>
         <strong>The gap column in simple words.</strong> Think of the whole portfolio as one team that must average <strong>{fmt(T, 2)}</strong> EGP per parcel. Today the team averages <strong>{fmt(c.asp, 2)}</strong>, so {fmt(Math.abs(gapP), 2)} EGP per parcel is {gapP < 0 ? "missing" : "extra"}. Every merchant is a team member: the more parcels it delivers, the more it counts. <strong>The number in "ASP Gap Contribution" is how much that member pulls the team average down (negative) or up (positive).</strong> It is not a to-do of "reach the target": a small merchant with a low ASP pulls the team down a little, a big merchant a lot.
       </div>
-      {line("Merchant ASP", "(Shipping revenue + VAS revenue) ÷ delivered parcels (Oct 1–4). Only merchants with at least one delivered parcel are in the table.")}
+      {line("Merchant ASP", "Delivery revenue ÷ delivered parcels (" + c.period + "). Only merchants with at least one delivered parcel are in the table.")}
       {line("Parcel Share", "Merchant parcels ÷ portfolio parcels (" + fmt(c.D) + ").")}
       {line("ASP Gap Contribution", "Parcel Share × (Merchant ASP − Target ASP), in EGP per parcel. The column adds up to the portfolio gap (" + aspSgn(gapP, 2) + ").")}
       {line("Revenue Gap to Target", "(Target ASP − Merchant ASP) × merchant parcels, in EGP. Positive = extra revenue needed at the same volume; negative = already above the benchmark. A benchmark, not a forecast.")}
       {line("Merchant Group", "Volume: Parcel Share at or above the median of the eligible merchants (" + (c.median == null ? "—" : fmt(c.median * 100, 2) + "%, about " + fmt(c.median * c.D) + " parcels") + ") = High Volume, otherwise Low. ASP: at or above the target = High ASP, otherwise Low.")}
-      {line("Change vs Sep 1–4", "Compares the merchant's ASP with the same days of September.")}
+      {!c.noPrev && line("Change vs same days last month", "Compares the merchant's ASP with the same days of last month.")}
       {ex && T != null && (
         <div style={{ marginTop: 6, padding: "7px 10px", background: COLORS.bg, border: `1px solid ${COLORS.panelBorder}`, borderRadius: 8, color: COLORS.text }}>
           Example · <strong>{ex.name}</strong>: ASP = {fmt(ex.aspRev)} ÷ {fmt(ex.aspDlv)} = <strong>{fmt(ex.aspTotal, 2)}</strong>; share = {fmt(ex.aspDlv)} ÷ {fmt(c.D)} = <strong>{fmt(ex.aspShare * 100, 2)}%</strong>; gap contribution = {fmt(ex.aspShare * 100, 2)}% × ({fmt(ex.aspTotal, 2)} − {fmt(T, 2)}) = <strong>{aspSgn(ex.aspGapC, 3)}</strong>; revenue gap = ({fmt(T, 2)} − {fmt(ex.aspTotal, 2)}) × {fmt(ex.aspDlv)} = <strong>{aspSgn(ex.aspRevGap, 0)}</strong> EGP; group: <strong>{ex.aspGroup}</strong>.
@@ -602,7 +622,7 @@ function AspHowTo({ rows, c }) {
     </AspBox>
   );
 }
-function AspMerchantTable({ rows, sortKey, sortDir, onSort, amName, target, onOpenMerchant }) {
+function AspMerchantTable({ rows, sortKey, sortDir, onSort, amName, target, onOpenMerchant, noPrev }) {   // noPrev: sales views (no comparison with last month)
   const c = aspContext(rows, amName, target);
   if (c.target == null || c.D <= 0) return <MPBanner text="No ASP target or no delivered parcels yet, so the ASP analysis cannot be shown." />;
   const an = aspAnalysis(rows, c);
@@ -629,7 +649,7 @@ function AspMerchantTable({ rows, sortKey, sortDir, onSort, amName, target, onOp
                 <Th onClick={() => onSort("aspGapC")} active={sortKey === "aspGapC"} dir={sortDir} align="right">ASP Gap Contribution{sub("gap it causes, EGP / parcel")}</Th>
                 <Th onClick={() => onSort("aspRevGap")} active={sortKey === "aspRevGap"} dir={sortDir} align="right">Revenue Gap to Target{sub("EGP")}</Th>
                 <Th onClick={() => onSort("aspGroup")} active={sortKey === "aspGroup"} dir={sortDir}>Merchant Group</Th>
-                <Th onClick={() => onSort("aspChg")} active={sortKey === "aspChg"} dir={sortDir} align="right">Change vs Sep 1–4{sub("supplementary")}</Th>
+                {!noPrev && <Th onClick={() => onSort("aspChg")} active={sortKey === "aspChg"} dir={sortDir} align="right">Change vs same days last month{sub("supplementary")}</Th>}
               </tr>
             </thead>
             <tbody>
@@ -643,7 +663,7 @@ function AspMerchantTable({ rows, sortKey, sortDir, onSort, amName, target, onOp
                     <td title={aspGapHover(m, c)} style={{ ...td, color: colored(m.aspGapC) }}>{m.aspGapC == null ? "—" : aspSgn(m.aspGapC, 2)}</td>
                     <td style={{ ...td, color: m.aspRevGap == null ? COLORS.textFaint : m.aspRevGap > 0 ? COLORS.coral : COLORS.teal }}>{m.aspRevGap == null ? "—" : aspSgn(m.aspRevGap, 0)}</td>
                     <td style={{ padding: "9px 14px", whiteSpace: "nowrap" }}>{m.aspGroup ? <span style={{ background: ASP_GROUP_COLOR[m.aspGroup][0], color: ASP_GROUP_COLOR[m.aspGroup][1], borderRadius: 999, padding: "2px 10px", fontSize: 11.5, fontWeight: 600 }}>{m.aspGroup}</span> : "—"}</td>
-                    <td title={m.aspPrev == null ? undefined : "Sep 1–4: " + fmt(m.aspPrev, 2)} style={{ ...td, color: m.aspChg == null ? COLORS.textFaint : m.aspChg >= 0 ? COLORS.teal : COLORS.coral }}>{m.aspChg == null ? "—" : (m.aspChg >= 0 ? "▲ " : "▼ ") + fmt(Math.abs(m.aspChg), 1) + "%"}</td>
+                    {!noPrev && <td title={m.aspPrev == null ? undefined : "Same days last month: " + fmt(m.aspPrev, 2)} style={{ ...td, color: m.aspChg == null ? COLORS.textFaint : m.aspChg >= 0 ? COLORS.teal : COLORS.coral }}>{m.aspChg == null ? "—" : (m.aspChg >= 0 ? "▲ " : "▼ ") + fmt(Math.abs(m.aspChg), 1) + "%"}</td>}
                   </tr>
                 </React.Fragment>
               ))}

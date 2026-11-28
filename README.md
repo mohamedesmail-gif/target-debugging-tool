@@ -51,6 +51,11 @@ The app has no embedded data: `docs/DATA_SOURCES.md` lists every data point and 
 ## Live section (new)
 Every view starts with a Live block (parcels created and picked up today, from `fact.deliveries_live`), above the targets. Feed: `jobs/refresh_live.py` writes `live.json` every minute; the page reads it. Details and rules: `docs/LIVE.md`.
 
+## Latest changes (Nov 28)
+- Month filter on every home view: current month + 3 months back (AM views: calendar months; Sales: sales months; VP / heads / team leaders: calendar month with its sales month). Past months use the owner at the end of that month, that month's targets ("no target" when none) and today's team structure. New: `scripts/build_history.py`, `sql/pull_roster_history.sql`, `tests/month_filter.mjs`; `jobs/refresh_payload.py` step 8 builds and uploads `payload-<key>.json`. Details: `docs/METRICS.md`, "Month filter".
+- Sales views run on the sales month (25th of last month to the 24th; from the 25th on, the next month). Every sales card, table, chart and the portfolio / merchant views count from the 25th; no comparison with last month; merchants are New, Reactivations and Churned only; Daily and Weekly only. AM views keep the calendar month. Details: `docs/METRICS.md`, "Periods".
+- `sql/pull_sales_cohorts.sql` pulls the sales month (N, C, R and their numbers from the start of the sales month); `jobs/refresh_payload.py` passes the sales-month windows and loads the sales month's targets when the table has them.
+
 ## Latest changes (Oct 27)
 - Required daily average card removed everywhere; Achievement % column in the heads, team leaders, AMs and sales tables.
 - Main view: New merchants (MTD) in Base, New base ASP in Activity.

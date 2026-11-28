@@ -110,7 +110,7 @@ trep(r'  if \(screen === "portfolio"\) \{.*?\n  \}\n  if \(screen === "profile"\
   if (screen === "sales") return <SalesScreen nav={nav} />;""", regex=True)
 trep('      <div className="tt-wrap">\n        {/* Header */}', '      <div className="tt-wrap">\n        <LevelBar nav={nav} current="am" />\n        {/* Header */}')
 trep('Phase 1 &middot; Pickups &middot; {DATA.month}', 'Scorecard &middot; {DATA.month}')
-trep('        <AchievementBar pct={analysis.targetProgressPct} />', '        <AchievementBar pct={analysis.targetProgressPct} detail={fmt(analysis.totalActualMtdPickups) + " of " + fmt(analysis.thresholdDailyTarget) + " pickups"} />\n        <AmScoreCards amName={amName} an={analysis} />')
+trep('        <AchievementBar pct={analysis.targetProgressPct} />', '        <AchievementBar pct={analysis.thresholdDailyTarget ? analysis.targetProgressPct : null} detail={analysis.thresholdDailyTarget ? fmt(analysis.totalActualMtdPickups) + " of " + fmt(analysis.thresholdDailyTarget) + " pickups" : fmt(analysis.totalActualMtdPickups) + " pickups"} />\n        <AmScoreCards amName={amName} an={analysis} />')
 
 # ---- Merchant detail table: toggle Pickups / ASP
 trep('  const [expandedId, setExpandedId] = useState(null);', '  const [expandedId, setExpandedId] = useState(null);\n  const [tableView, setTableView] = useState("pickups"); // "pickups" | "asp"')
@@ -124,7 +124,7 @@ _toggle = """        <div style={{ display: "flex", gap: 6, alignItems: "center"
           {[["pickups", "Pickups"], ["asp", "ASP"]].map(([k, l]) => (
             <button key={k} onClick={() => { setTableView(k); setSortKey(k === "asp" ? "aspGapC" : "mtdAvgDaily"); setSortDir(k === "asp" ? "asc" : "desc"); setExpandedId(null); }} style={UI.pill(tableView === k)}>{l}</button>
           ))}
-          <InfoTip text="Switch the table between pickups and ASP. ASP = (shipping revenue + VAS revenue) ÷ delivered parcels, Oct 1–4, compared with the same days of September." />
+          <InfoTip text={"Switch the table between pickups and ASP. ASP = (shipping revenue + VAS revenue) ÷ delivered parcels, " + CUR_MTD + ", compared with the same days of " + PREV_MONTH_NAME + "."} />
           <span style={{ flex: 1 }} />
           <span style={{ fontSize: 12, color: COLORS.textMuted }}>Search:</span>
           <input value={fid} onChange={(e) => setFid(e.target.value)} placeholder="Business ID" aria-label="Search business ID" style={{ ...UI.input, minWidth: 150 }} />
@@ -138,7 +138,7 @@ _toggle = """        <div style={{ display: "flex", gap: 6, alignItems: "center"
             {[["prev", "Last month"], ["target", "Merchants contribution"]].map(([k, l]) => (
               <button key={k} onClick={() => { setCmpView(k); setSortKey("mtdAvgDaily"); setSortDir("desc"); setExpandedId(null); }} style={UI.pill(cmpView === k)}>{l}</button>
             ))}
-            <InfoTip text="Last month: this month's average per working day against the same days of last month, with GR % and run rate. Merchants contribution: each merchant's weight in the portfolio target (September × 1.60 ÷ working days), with achievement %." />
+            <InfoTip text={"Last month: this month's average per working day against the same days of last month, with GR % and run rate. Merchants contribution: each merchant's weight in the portfolio target (" + PREV_MONTH_NAME + " × 1.60 ÷ working days), with achievement %."} />
           </div>
         )}
         {tableView === "asp" ? (
@@ -344,34 +344,72 @@ out = tb['s'] + '\n' + hb['s'] + R('m1_prims.jsx') + R('m2_overview.jsx') + R('m
 _vk_old = '  const viewer = parseViewer(viewerKey), scope = scopeOf(viewer);'
 assert out.count(_vk_old) == 1, ('PRC_VIEWER_KEY patch: expected 1 viewer line, found', out.count(_vk_old))
 out = out.replace(_vk_old, _vk_old + '\n  PRC_VIEWER_KEY = viewerKey;\n  PRC_SCREEN = screen;\n  PRC_OPEN_SIM = (id) => { setSimSpec({ id, from: screen }); setScreen("simulator"); };')
-# the window labels in the source say "Oct 1-4" / "Sep 1-4": fill them with the days of the data (ORG.days)
-_N = _json.load(open('../data/org_final.json', encoding='utf-8'))['days']
-out = out.replace('Oct 1\u20134', 'Oct 1\u2013%d' % _N).replace('Sep 1\u20134', 'Sep 1\u2013%d' % _N)
-# the labels in the source are written for "this month = October, last month = September": name the months of the data instead
-# (DATA.asOf). Month-name lists ("Jan", "Feb", ... / "January", "February", ...) and fixed facts (the simulator's September P&L) are left alone.
-import datetime as _dt
-_c0 = _dt.date.fromisoformat(_D['asOf']).replace(day=1); _p0 = (_c0 - _dt.timedelta(days=1)).replace(day=1)
-_MAP = {'October': _c0.strftime('%B'), 'September': _p0.strftime('%B'), 'Oct': _c0.strftime('%b'), 'Sep': _p0.strftime('%b')}
-if _MAP['Oct'] != 'Oct':
-    _keep = re.compile(r'"Jan", "Feb"|"January", "February"|September 2026 actual profit')
-    out = '\n'.join(l if _keep.search(l) else re.sub(r'\b(September|October|Sep|Oct)\b', lambda m_: _MAP[m_.group(1)], l) for l in out.split('\n'))
+# month filter: the loader rebuilds the app for another month; the person stays where they were (screen, viewer, team, AM, sales rep).
+# __NAV0 (src/tracker.jsx) is what the previous build saved in __P.navRef; each render saves it again (a ref: no re-render).
+for _a, _b in [
+    ('  const [amName, setAmName] = useState(AM_NAMES[0]);', '  const [amName, setAmName] = useState(__NAV0.amName && DATA.ams[__NAV0.amName] ? __NAV0.amName : AM_NAMES[0]);'),
+    ('const [screen, setScreen] = useState(hostSession ? viewerDefault(parseViewer(hostSession.viewerKey)).screen : "vp");', 'const [screen, setScreen] = useState(__NAV0.screen || (hostSession ? viewerDefault(parseViewer(hostSession.viewerKey)).screen : "vp"));'),
+    ('  const [sess, setSess] = useState(hostSession || (AUTH_ENABLED ? null : AUTH_DEFAULT_SESSION));', '  const [sess, setSess] = useState(__NAV0.sess || hostSession || (AUTH_ENABLED ? null : AUTH_DEFAULT_SESSION));'),
+    ('  const [leadTab, setLeadTab] = useState("all");', '  const [leadTab, setLeadTab] = useState(__NAV0.leadTab || "all");'),
+    ('  const [tlId, setTlId] = useState(ORG.tls[0].id);', '  const [tlId, setTlId] = useState(__NAV0.tlId && ORG.tls.some((t) => t.id === __NAV0.tlId) ? __NAV0.tlId : ORG.tls[0].id);'),
+    ('  const [salesId, setSalesId] = useState(ORG.sales[0].id);', '  const [salesId, setSalesId] = useState(__NAV0.salesId && ORG.sales.some((x) => x.id === __NAV0.salesId) ? __NAV0.salesId : ORG.sales[0].id);'),
+    ('  const [tableView, setTableView] = useState("pickups");', '  const [tableView, setTableView] = useState(__NAV0.tableView || "pickups");'),
+    ('  PRC_OPEN_SIM = (id) => { setSimSpec({ id, from: screen }); setScreen("simulator"); };',
+     '  PRC_OPEN_SIM = (id) => { setSimSpec({ id, from: screen }); setScreen("simulator"); };\n'
+     '  if (__P.navRef) __P.navRef.current = { screen: ["vp", "heads", "tl", "sales", "tracker"].includes(screen) ? screen : (__P.navRef.current || {}).screen, sess, leadTab, tlId, salesId, amName, tableView };'),
+]:
+    assert out.count(_a) == 1, ('month filter patch: expected 1', _a[:70], out.count(_a))
+    out = out.replace(_a, _b)
+# Month names in labels are worked out at run time from the payload (CUR_MONTH_NAME, PREV_MONTH_NAME, CUR_MON3, PREV_MON3,
+# CUR_MTD in src/tracker.jsx), so one build of the code serves the current month and every past month of the month filter.
+# Check: no fixed "October" / "Sep" etc. may be left in the code outside comments, month-name lists and fixed facts.
+_keep = re.compile(r'"Jan", "Feb"|"January", "February"|September 2026 actual|^\s*//|^\s*#')
+_left = [l.strip()[:120] for l in out.split('\n') if not _keep.search(l) and re.search(r'\b(September|October|Sep|Oct)\b', l)]
+assert not _left, ('fixed month names left in the code (use CUR_MONTH_NAME / PREV_MONTH_NAME instead):', _left)
 # ---- no data inside the app: the code is wrapped so that it is built from a payload; the payload is a separate file
 _head_imports = re.match(r'((?:import [^\n]*\n)+)', out).group(1)
 _body = out[len(_head_imports):].replace('export default function TargetTracker(', 'function TargetTrackerApp(')
 LOADER = r"""
-// Data loader: the app contains no data. The payload ({data, org, store}) is read from props.payload, or fetched from
+// Data loader: the app contains no data. The payload ({data, org, store, history}) is read from props.payload, or fetched from
 // props.payloadUrl / window.PORTAL_CONFIG.payloadUrl (default "/payload.json"). jobs/refresh_payload.py builds it from the warehouse.
+// Month filter: payload.history lists the months ([{key, am, sales}], "cur" first). A past month's payload ({data, org}) is
+// payload.historyData[key] when inlined (offline file), else fetched from payload-<key>.json next to payload.json, once.
 export default function TargetTracker(props = {}) {
   const [payload, setPayload] = useState(props.payload || null);
   const [error, setError] = useState(null);
+  const [monthKey, setMonthKey] = useState("cur");
+  const [past, setPast] = useState({});            // key -> {data, org} of a past month already loaded
+  const [busy, setBusy] = useState(null);          // key of the month being loaded
+  const [monthErr, setMonthErr] = useState(null);
+  const navRef = useRef({});
+  const pastRef = useRef(past); pastRef.current = past;
+  const payRef = useRef(payload); payRef.current = payload;
   const url = props.payloadUrl || (typeof window !== "undefined" && window.PORTAL_CONFIG && window.PORTAL_CONFIG.payloadUrl) || "/payload.json";
+  const pastTpl = props.historyUrl || (typeof window !== "undefined" && window.PORTAL_CONFIG && window.PORTAL_CONFIG.historyUrl) || "";   // e.g. "https://<cdn>/payload-{key}.json"
+  const pastUrl = (k) => (pastTpl ? pastTpl.replace("{key}", k) : url.replace(/[^/?#]*([?#].*)?$/, "") + "payload-" + k + ".json");
   useEffect(() => {
     if (payload) return undefined;
     let live = true;
     fetch(url, { credentials: "same-origin" }).then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); }).then((p) => { if (live) setPayload(p); }).catch((e) => { if (live) setError(String(e.message || e)); });
     return () => { live = false; };
   }, [url]);
-  const App = useMemo(() => (payload ? __buildApp(payload) : null), [payload]);
+  const setMonth = useRef((k) => {
+    const p = payRef.current;
+    setMonthErr(null);
+    if (k === "cur" || pastRef.current[k]) { setMonthKey(k); return; }
+    const inline = p && p.historyData && p.historyData[k];
+    if (inline) { setPast((x) => ({ ...x, [k]: inline })); setMonthKey(k); return; }
+    setBusy(k);
+    fetch(pastUrl(k), { credentials: "same-origin" }).then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+      .then((d) => { setPast((x) => ({ ...x, [k]: d })); setMonthKey(k); setBusy(null); })
+      .catch((e) => { setBusy(null); setMonthErr(String(e.message || e)); });
+  }).current;
+  const App = useMemo(() => {
+    if (!payload) return null;
+    const part = monthKey === "cur" ? null : past[monthKey];
+    const P = part ? { ...payload, data: part.data, org: part.org } : payload;
+    return __buildApp({ ...P, monthKey: part ? monthKey : "cur", history: payload.history || [], setMonth, navRef });
+  }, [payload, monthKey, past]);
   const note = (tone, title, text, action) => (
     <div role={tone === "error" ? "alert" : "status"} aria-live="polite" style={{ maxWidth: 440, margin: "12vh auto 0", padding: "24px 22px", background: THEME.color.card, border: `1px solid ${THEME.color.line}`, borderRadius: THEME.radius.card, textAlign: "center" }}>
       {tone === "error" ? <AlertCircle size={28} color={THEME.color.neg} aria-hidden="true" /> : <span className="tt-spin" aria-hidden="true" />}
@@ -380,9 +418,13 @@ export default function TargetTracker(props = {}) {
       {action}
     </div>
   );
+  const btn = (label, onClick) => <button onClick={onClick} style={{ marginTop: 14, padding: "9px 18px", borderRadius: THEME.radius.btn, border: "none", background: THEME.color.navy, color: "#fff", fontSize: 13, fontWeight: 600 }}>{label}</button>;
+  const monthName = (k) => { const e = ((payload && payload.history) || []).find((x) => x.key === k); return e ? e.am || e.sales : k; };
   let body;
-  if (error) body = note("error", "Could not load the data", <span>{error}. Check that {url} is reachable.</span>, <button onClick={() => window.location.reload()} style={{ marginTop: 14, padding: "9px 18px", borderRadius: THEME.radius.btn, border: "none", background: THEME.color.navy, color: "#fff", fontSize: 13, fontWeight: 600 }}>Try again</button>);
+  if (error) body = note("error", "Could not load the data", <span>{error}. Check that {url} is reachable.</span>, btn("Try again", () => window.location.reload()));
   else if (!App) body = note("loading", "Loading the data", "This takes a few seconds.");
+  else if (busy) body = note("loading", "Loading " + monthName(busy), "This takes a few seconds.");
+  else if (monthErr) body = note("error", "Could not load that month", <span>{monthErr}.</span>, btn("Back to the current month", () => { setMonthErr(null); setMonthKey("cur"); }));
   else body = <App {...props} />;
   return <div className="tt-root"><style>{THEME_CSS + ".tt-spin{display:inline-block;width:22px;height:22px;border:3px solid " + THEME.color.line + ";border-top-color:" + THEME.color.navy + ";border-radius:50%;animation:tt-rot .8s linear infinite}@keyframes tt-rot{to{transform:rotate(360deg)}}"}</style>{body}</div>;
 }
@@ -392,7 +434,8 @@ _store = open('../data/profile_store.b64').read().strip()
 _acc = '../data/access_hashed.json'
 _cs = '../data/consignee_scores.json'   # consignee score bands per merchant and month (Customers tab); absent: the tab says no data yet
 _cd = '../data/company_daily.json'   # all pickups of the company per day (VP Daily analysis); absent in older packs: the VP view then shows the roster only
-_payload = {'company': _json.load(open(_cd)) if os.path.exists(_cd) else None, 'consignee': _json.load(open(_cs)) if os.path.exists(_cs) else None, 'access': _json.load(open(_acc)) if os.path.exists(_acc) else {}, 'data': _D, 'org': _json.load(open('../data/org_final.json', encoding='utf-8')), 'store': _store}
+_hist_idx = '../data/history/index.json'   # [{key, am, sales}] incl. "cur"; absent: no month filter
+_payload = {'history': _json.load(open(_hist_idx)) if os.path.exists(_hist_idx) else [], 'company': _json.load(open(_cd)) if os.path.exists(_cd) else None, 'consignee': _json.load(open(_cs)) if os.path.exists(_cs) else None, 'access': _json.load(open(_acc)) if os.path.exists(_acc) else {}, 'data': _D, 'org': _json.load(open('../data/org_final.json', encoding='utf-8')), 'store': _store}
 open('../dist/payload.json', 'w', encoding='utf-8').write(_json.dumps(_payload, ensure_ascii=False, separators=(',', ':')))
 print('payload MB', os.path.getsize('../dist/payload.json') / 1e6)
 open('../dist/target_tracker.jsx', 'w', encoding='utf-8').write(out)

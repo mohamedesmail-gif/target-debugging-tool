@@ -9,7 +9,7 @@ Packs are ';'-separated periods of ','-separated integers (ratios x10000, -1 = n
 """
 import base64, gzip, json, pathlib
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-STORE = ROOT / 'data' / 'profile_store.b64'
+STORE = (pathlib.Path(__import__('os').environ['TT_DATA_DIR']) if __import__('os').environ.get('TT_DATA_DIR') else ROOT / 'data') / 'profile_store.b64'   # TT_DATA_DIR: another data folder (the month filter builds past months in data/history/<YYYY-MM>)
 
 def load_store(path=STORE):
     return json.loads(gzip.decompress(base64.b64decode(open(path).read())))

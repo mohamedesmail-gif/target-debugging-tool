@@ -6,7 +6,7 @@ Writes: data/roster_rows.json  [id, name, am, segment, joining_date, last_activi
         data/pf_monthly.json   {am: 10 months x 32 fields}
 """
 import argparse, json, pathlib
-DATA = pathlib.Path(__file__).resolve().parents[1] / 'data'
+DATA = pathlib.Path(__import__('os').environ['TT_DATA_DIR']) if __import__('os').environ.get('TT_DATA_DIR') else pathlib.Path(__file__).resolve().parents[1] / 'data'   # TT_DATA_DIR: another data folder (past months: data/history/<YYYY-MM>)
 
 def load_rows(path):
     d = json.load(open(path, encoding='utf-8'))

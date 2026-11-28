@@ -7,6 +7,25 @@ const DATA = __DATA__; // injected by scripts/assemble.py from data/new_data_oct
 const NEW_DM = (iso) => parseInt(iso.slice(8), 10) + " " + ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][parseInt(iso.slice(5, 7), 10) - 1];
 const NEW_PHRASE = DATA.newFrom ? "first pickup " + NEW_DM(DATA.newFrom) + " – " + NEW_DM(DATA.newTo) : "first pickup this month";
 const NEW_RULE = "first pickup from the 25th of last month up to the 25th of this month";
+// Sales month (every sales view): from the 25th of last month to the 24th of this month; from the 25th on it is the next month
+// (DATA.sales, written by scripts/build_tracker_data.py). AM views keep the calendar month. Older payloads fall back to the new-merchant window.
+const SALES_M = DATA.sales || { label: DATA.month, start: DATA.newFrom, end: DATA.newTo, wdElapsed: DATA.wdElapsed, wdFull: DATA.wdFull, prevStart: null, prevEnd: null, prevLabel: "last month", targetsMonth: null };
+const SALES_PERIOD = SALES_M.start ? NEW_DM(SALES_M.start) + " – " + NEW_DM(SALES_M.end) : "this month";
+const SALES_PREV_PERIOD = SALES_M.prevStart ? NEW_DM(SALES_M.prevStart) + " – " + NEW_DM(SALES_M.prevEnd) : "last month";
+const SALES_NEW_PHRASE = "first pickup " + SALES_PERIOD;
+const SALES_TARGETS_NOTE = (() => {   // when the targets table has no row yet for the sales month, the targets of the previous month are used
+  if (!SALES_M.targetsMonth || !SALES_M.label) return "";
+  const lbl = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"][parseInt(SALES_M.targetsMonth.slice(5, 7), 10) - 1] + " " + SALES_M.targetsMonth.slice(0, 4);
+  return lbl === SALES_M.label ? "" : lbl + " targets (" + SALES_M.label + " targets not loaded yet)";
+})();
+// Month filter of the home views (current month + the 3 months before). The loader (scripts/assemble.py) builds the app from the payload of
+// the chosen month: "cur" = the current payload, any other key = a past month (dist/payload-<key>.json, built by scripts/build_history.py).
+// __P.history = [{key, am, sales}]: am = the AM month label (calendar month), sales = the sales month label (25th to 24th); null = not offered there.
+const MONTH_KEY = __P.monthKey || "cur";
+const IS_HISTORY = MONTH_KEY !== "cur";
+const MONTH_LIST = Array.isArray(__P.history) ? __P.history : [];
+const MONTH_SET = typeof __P.setMonth === "function" ? __P.setMonth : null;
+const __NAV0 = (__P.navRef && __P.navRef.current) || {};   // where the person was before the month changed (screen, viewer, team, AM, sales rep)
 
 const COLORS = {   // built from src/theme.js (THEME.color): the names stay, the values follow the theme
   bg: THEME.color.page,                 // page
@@ -60,11 +79,12 @@ const UI = {
 };
 
 // status filter of the merchant detail tables (AM and sales views): the merchant groups of the cards
+const SALES_STATUS_FILTERS = [["all", "All statuses"], ["New", "New"], ["Reactivation", "Reactivations"], ["Churned", "Churned"]];
 const STATUS_FILTERS = [["all", "All statuses"], ["Grower", "Growers"], ["Dropper", "Droppers"], ["Stable", "Stable"], ["Churned", "Churned"], ["New", "New"], ["Reactivation", "Reactivations"]];
-function StatusFilter({ value, onChange, rows }) {
+function StatusFilter({ value, onChange, rows, options }) {   // options: a different status list (the sales views have New / Reactivation / Churned only)
   return (
     <select value={value} onChange={(e) => onChange(e.target.value)} aria-label="Filter by status" style={{ ...UI.input, minWidth: 150, cursor: "pointer" }}>
-      {STATUS_FILTERS.map(([k, l]) => <option key={k} value={k}>{l}{rows ? " (" + (k === "all" ? rows.length : rows.filter((r) => r.standing === k).length) + ")" : ""}</option>)}
+      {(options || STATUS_FILTERS).map(([k, l]) => <option key={k} value={k}>{l}{rows ? " (" + (k === "all" ? rows.length : rows.filter((r) => r.standing === k).length) + ")" : ""}</option>)}
     </select>
   );
 }
@@ -85,10 +105,12 @@ const HIST_MONTH_KEYS = DATA.monthKeys || MONTH_KEYS_ALL.slice(0, CUR_MONTH_IDX)
 const HIST_MONTH_ORDER = HIST_MONTH_KEYS.map((k) => DATA.asOf.slice(0, 4) + "-" + String(MONTH_KEYS_ALL.indexOf(k) + 1).padStart(2, "0"));
 const PREV_KEY = HIST_MONTH_KEYS[HIST_MONTH_KEYS.length - 1];          // last month
 const CUR_MONTH_NAME = MONTH_NAMES_FULL[CUR_MONTH_IDX], PREV_MONTH_NAME = MONTH_LABELS[PREV_KEY];
+// short names and the days of the data, for labels ("Nov 1–27", "Oct DSR"); worked out at run time so one build serves every month of the month filter
+const CUR_MON3 = CUR_MONTH_NAME.slice(0, 3), PREV_MON3 = PREV_MONTH_NAME.slice(0, 3), CUR_DAYS = ORG.days, CUR_MTD = CUR_MON3 + " 1\u2013" + ORG.days;
 
 const AM_NAMES = Object.keys(DATA.ams).sort((a, b) => DATA.ams[b].target - DATA.ams[a].target);
 
-const GROWTH_PCT = 60; // fixed growth applied on top of each merchant's previous-month (September) total
+const GROWTH_PCT = 60; // fixed growth applied on top of each merchant's previous-month total
 const GROWTH_THRESHOLD_PCT = 15; // +/- this % on MoM avg daily => Grower / Dropper, else Stable
 const ACHIEVEMENT_THRESHOLD = 100; // achievement is always measured against the monthly target of the targets sheet (100%)
 
@@ -192,7 +214,7 @@ function analyzeAm(amData, workingDays) {
     // Breakdown of the gap to the 80% achievement threshold, by merchant (no portfolio-wide total — see note under table)
     // Progress toward Target (Target = 80% of the monthly target): 100% means Target reached
     const targetProgressPct = thresholdTotal ? (totalActualMtdPickups / thresholdTotal) * 100 : 0;
-    const gapToThresholdPct = Math.max(0, 100 - targetProgressPct);
+    const gapToThresholdPct = thresholdTotal ? Math.max(0, 100 - targetProgressPct) : 0;   // no target (a past month without targets in the table): no gap
     const missedBreakdown = targetedMerchants
       .map((m) => ({ id: m.id, name: m.name, shortfall: Math.max(0, m.merchantTarget - m.mtdAvgDaily) }))
       .filter((m) => m.shortfall > 0)
@@ -353,7 +375,7 @@ export default function TargetTracker({ session: hostSession, onSignOut } = {}) 
                           >
                             {m.name}
                           </button>
-                          {!m.hasAug && <span style={{ fontSize: 9.5, color: COLORS.textFaint }}>(no Sep baseline)</span>}
+                          {!m.hasAug && <span style={{ fontSize: 9.5, color: COLORS.textFaint }}>(no {PREV_MON3} baseline)</span>}
                         </span>
                       </td>
                       {cmpView === "target" ? (<>
@@ -390,7 +412,7 @@ export default function TargetTracker({ session: hostSession, onSignOut } = {}) 
         {cmpView === "target" && tableView !== "asp" && (   // explanation of the Merchants contribution columns only (the last-month footnote was removed on request)
         <div style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 12, color: COLORS.textFaint, padding: "10px 4px", lineHeight: 1.5 }}>
           <Info size={14} style={{ marginTop: 2, flexShrink: 0 }} />
-          <span>{"Merchant weight = the daily average this merchant is expected to contribute to the portfolio target: (September \u00d7 1.60) \u00f7 working days. Delta = MTD avg daily \u2212 merchant weight; Achievement % = MTD avg daily \u00f7 merchant weight. Weights are calculated per merchant, so they do not add up to the AM's official target. New and Churned merchants have no weight."}</span>
+          <span>{"Merchant weight = the daily average this merchant is expected to contribute to the portfolio target: (" + PREV_MONTH_NAME + " \u00d7 1.60) \u00f7 working days. Delta = MTD avg daily \u2212 merchant weight; Achievement % = MTD avg daily \u00f7 merchant weight. Weights are calculated per merchant, so they do not add up to the AM's official target. New and Churned merchants have no weight."}</span>
         </div>
         )}
       </div>
@@ -399,6 +421,12 @@ export default function TargetTracker({ session: hostSession, onSignOut } = {}) 
 }
 
 function AchievementBar({ pct, detail }) {
+  if (pct == null || !Number.isFinite(pct)) return (   // no target this month (a past month without targets in the table)
+    <div data-testid="no-target-bar" style={{ ...UI.card, marginBottom: 18, display: "flex", justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", gap: 6 }}>
+      <span style={{ fontSize: 11.5, fontWeight: 500, color: COLORS.textMuted }}>Pickups achievement vs. monthly target</span>
+      <span style={{ fontSize: 15, fontWeight: 700, color: COLORS.textMuted }}>no target{detail ? <span style={{ fontSize: 11.5 }}> &middot; {detail}</span> : null}</span>
+    </div>
+  );
   // pct = progress toward Target (100% = Target reached). The bar's full width IS the Target.
   const clampedPct = Math.max(0, Math.min(100, pct));
   const barColor = pct >= 100 ? COLORS.teal : COLORS.coral;
@@ -600,7 +628,7 @@ function MerchantDrilldown({ merchant, weight, onOpenProfile }) {
           )}
           {insight.isReactivation && (
             <div style={{ color: COLORS.teal }}>
-              <RefreshCw size={14} strokeWidth={1.75} aria-hidden="true" style={{ verticalAlign: "-2px", marginRight: 5 }} />Reactivated {"\u2014"} had zero pickups in September but is active again this month.
+              <RefreshCw size={14} strokeWidth={1.75} aria-hidden="true" style={{ verticalAlign: "-2px", marginRight: 5 }} />Reactivated {"\u2014"} had zero pickups in {PREV_MONTH_NAME} but is active again this month.
             </div>
           )}
           {insight.growthStatus && (
