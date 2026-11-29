@@ -1,4 +1,4 @@
-"""Round trip: rows shaped like mart.v_pricing_rate_card, made from the current sheet-based pack, must rebuild the same rate card.
+"""Round trip: rows shaped like mart.v_pricing_rate_card, made from the current pack, must rebuild the same rate card.
 Also checks the origin dependent formula on the SuperJet numbers read from Redshift on 2026-11-16."""
 import base64, gzip, json, pathlib, sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / 'scripts'))
@@ -39,4 +39,16 @@ n2, sk = R.build(od_rows, transit, {})
 got = [n2['plans']['SuperJet'][R.idx('F', 1, d, 'N')] for d in range(1, 8)]
 want = [100, 100, 100, 120, 135, 120, 145]
 print('origin dependent SuperJet:', 'ok' if got == want else 'FAILED %s' % got)
-sys.exit(0 if not bad and got == want else 1)
+if bad or got != want:
+    sys.exit(1)
+
+# saved results of the packed queries (data/pricing_source, not committed): every row parses and every plan is built
+src = ROOT / 'data' / 'pricing_source'
+if (src / 'rate_card.json').exists():
+    rate, transit = R.from_files(src / 'rate_card.json', src / 'transit_costs.json' if (src / 'transit_costs.json').exists() else None, '2026-11-29')
+    card, skipped = R.build(rate, transit)
+    ok = len(rate) > 0 and len(card['plans']) == len({r['plan'] for r in rate}) and not skipped
+    print('saved table results: %d rate rows, %d transit rows, %d plans, %d origin dependent prices with no transit cost: %s'
+          % (len(rate), len(transit), len(card['plans']), len(skipped), 'ok' if ok else 'FAIL'))
+    if not ok:
+        sys.exit(1)

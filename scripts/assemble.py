@@ -362,8 +362,9 @@ for _a, _b in [
     out = out.replace(_a, _b)
 # Month names in labels are worked out at run time from the payload (CUR_MONTH_NAME, PREV_MONTH_NAME, CUR_MON3, PREV_MON3,
 # CUR_MTD in src/tracker.jsx), so one build of the code serves the current month and every past month of the month filter.
-# Check: no fixed "October" / "Sep" etc. may be left in the code outside comments, month-name lists and fixed facts.
-_keep = re.compile(r'"Jan", "Feb"|"January", "February"|September 2026 actual|^\s*//|^\s*#')
+# Check: no fixed "October" / "Sep" etc. may be left in the code outside comments, month-name lists and fixed facts
+# ("September 2026" is the fixed date of the profitability file and the GM2 benchmark).
+_keep = re.compile(r'"Jan", "Feb"|"January", "February"|September 2026|^\s*//|^\s*#')
 _left = [l.strip()[:120] for l in out.split('\n') if not _keep.search(l) and re.search(r'\b(September|October|Sep|Oct)\b', l)]
 assert not _left, ('fixed month names left in the code (use CUR_MONTH_NAME / PREV_MONTH_NAME instead):', _left)
 # ---- no data inside the app: the code is wrapped so that it is built from a payload; the payload is a separate file

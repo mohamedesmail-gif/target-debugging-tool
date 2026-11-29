@@ -2,7 +2,7 @@
 import { JSDOM } from 'jsdom';
 import fs from 'fs';
 import zlib from 'zlib';
-const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', { pretendToBeVisual: true });
+const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', { pretendToBeVisual: true, url: 'https://portal.test/' });   // a real origin, so localStorage works
 global.window = dom.window; global.document = dom.window.document;
 try { Object.defineProperty(global, 'navigator', { value: dom.window.navigator, configurable: true }); } catch (e) {}
 global.HTMLElement = dom.window.HTMLElement; global.Event = dom.window.Event; global.requestAnimationFrame = (cb) => setTimeout(cb, 0);
@@ -51,9 +51,11 @@ async function pickPlan() { const p = Object.keys(store.pricing.plans).sort()[3]
 
 // ===== VP
 await as('vp'); await openSim();
-check('VP: simulator opens with all three tabs', ['Existing merchants simulation', 'New merchant', 'Cost assumptions'].every((t) => !!btn(t)));
+check('VP: simulator opens with all four tabs', ['Existing merchants simulation', 'New merchant', 'Cost assumptions', "How it's calculated"].every((t) => !!btn(t)));
+check('VP: Export PDF button', !!byTid('sim-export'));
+{ let printed = 0; window.print = () => { printed++; }; click(byTid('sim-export')); check('VP: Export PDF opens the print dialog (Save as PDF)', printed === 1); }
 check('VP: Simulation type, Calculate on toggle and Month are there', !!byTid('sim-types') && !!btn('Main + sub accounts') && !!btn('This account only'));
-check('VP: no Settings section', !/\bSettings\b/.test(txt()));
+check('VP: Settings section with the two keep switches and Compensation per order', /\bSettings\b/.test(txt()) && !!byTid('sim-keep-rto') && !!byTid('sim-keep-promo') && byTid('sim-keep-rto').checked && txt().includes('Compensation per order'));
 const subAcc = Object.keys(store.main).find((x) => store.main[x] && store.main[x] !== x && store.name[x]);
 await search(store.main[subAcc]); check('VP: a main account ID finds its accounts', txt().includes(store.name[subAcc]) && txt().includes('main account'));
 await search(store.name[subAcc]); await pickFirst(); await sleep(300);
@@ -61,16 +63,32 @@ await search(theirs); await pickFirst();
 await waitFor(() => txt().includes('Merchant data'), 8000); await pickPlan();
 await waitFor(() => txt().includes('GM2'), 8000);
 check('VP: summary has cost and GM2 columns, P&L, ASP bridge, EGP per order, price plan, customer colour', ['GM2 %', 'Profit and loss', 'ASP bridge', 'EGP per order', 'Price plan', 'Customer colour', 'New price plan', 'Merchant data'].every((t) => txt().includes(t)), 'text has ' + txt().length);
+check('VP: merchant data shows segment, industry and the price plans used', txt().includes('Segment') && txt().includes('Industry') && txt().includes('Price plans used this month'));
+{ const before = txt(); byTid('sim-keep-promo').click(); byTid('sim-keep-rto').click(); await sleep(300); check('VP: switching off the keep-discount settings recalculates without errors', !byTid('sim-keep-rto').checked && errors.length === 0, errors[0]); byTid('sim-keep-promo').click(); byTid('sim-keep-rto').click(); await sleep(200); }
+click(btn('3-month average')); await sleep(300); check('VP: compensation per order, 3-month average, recalculates without errors', errors.length === 0, errors[0]); click(btn('Selected month')); await sleep(200);
 click(btn('Main + sub accounts')); await sleep(400);
 check('VP: Main + sub accounts works without errors and shows the account table', txt().includes('Current price plan') && errors.length === 0, errors[0]);
 click(btn('Cost assumptions')); await sleep(200);
 check('VP: Cost assumptions tab shows', txt().includes('Middle mile cost per leg') && txt().includes('GM2 range'));
 click(btn('New merchant')); await sleep(200);
 setInput(byTid('sim-new-plan'), Object.keys(store.pricing.plans).sort()[3]); await sleep(300);
-check('VP: New merchant shows summary with GM2 and P&L, no peer card', txt().includes('GM2 %') && txt().includes('Profit and loss') && !/peer/i.test(txt()));
+check('VP: New merchant shows summary with GM2 and P&L', txt().includes('GM2 %') && txt().includes('Profit and loss'));
+check('VP: New merchant shows the peer reference with peers\' GM2, this merchant\'s GM2 and a recommendation line', txt().includes('Peer reference (merchants with similar volume)') && txt().includes("Peers' GM2 %") && txt().includes('GM2 % for this merchant') && /Recommended plan|No plan below is recommended/.test(txt()));
+check('VP: New merchant shows Selected peer KPIs and the size mix', txt().includes('Selected peer KPIs') && txt().includes('Variance vs peers') && txt().includes('Size mix (%)'));
+{ const link = byTid('sim-peer-plan'); const pl = link && link.textContent; click(link); await sleep(300); check('VP: clicking a plan in the peer reference uses it', !!pl && byTid('sim-new-plan').value === pl, pl); }
+{ const sel = byTid('sim-new-ind'); const tag = store.ind.tags[0]; Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value').set.call(sel, tag); sel.dispatchEvent(new window.Event('change', { bubbles: true })); await sleep(300);
+  check('VP: picking the merchant\'s industry filters the Selected peer KPIs', byTid('sim-peer-ind').textContent.includes(tag) && txt().includes('Industry ' + tag), tag); }
+{ const gmTxt = () => (txt().match(/GM2 (\d+\.\d)% against/) || [])[1]; const g0 = gmTxt();
+  click(btn('Cost assumptions')); await sleep(200); const inp = byTid('sim-cost-lmVar'); const v0 = +inp.value;
+  Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(inp, String(v0 + 5)); inp.dispatchEvent(new window.FocusEvent('focusout', { bubbles: true })); inp.dispatchEvent(new window.Event('blur')); await sleep(300);
+  check('VP: a cost change is kept in this browser and marked', !!window.localStorage.getItem('tt_pricing_cost_overrides_v1') && txt().includes('changed in this browser') && !!byTid('sim-cost-reset'));
+  click(btn('New merchant')); await sleep(300); const g1 = gmTxt(); check('VP: the cost change moves the New merchant GM2 %', g0 && g1 && g0 !== g1, g0 + ' -> ' + g1);
+  click(btn('Cost assumptions')); await sleep(200); click(byTid('sim-cost-reset')); await sleep(300); check('VP: Reset to defaults clears the browser\'s changes', !window.localStorage.getItem('tt_pricing_cost_overrides_v1') && txt().includes('All values are the defaults'));
+  click(btn('New merchant')); await sleep(300); check('VP: after the reset the GM2 % is back', gmTxt() === g0, gmTxt()); }
+click(btn("How it's calculated")); await sleep(200); check('VP: How it\'s calculated shows data, repricing, peers and profit rules', ['How the numbers are calculated', 'Repricing', 'Promo engine', 'peer reference', 'GM2 = total revenue'].every((t) => txt().includes(t)));
 
 // VP browsing the AM and sales levels must not see the simulator button
-for (const lvl of ['AMs', 'Sales']) { if (byTid('sim-back')) click(byTid('sim-back')); await sleep(300); click(btn(lvl)); await sleep(500); check('VP looking at the ' + lvl + ' view: no pricing simulator button', !byTid('sim-btn') && !!btn('Daily analysis')); }
+for (const lvl of ['AMs', 'Sales']) { if (byTid('sim-back')) click(byTid('sim-back')); await sleep(300); click(btn(lvl)); await sleep(500); check('VP looking at the ' + lvl + ' view: no pricing simulator button', !byTid('sim-btn') && (lvl === 'Sales' || !!btn('Daily analysis'))); }   // the Sales view has no Daily analysis (sales month rules)
 // VP opening the simulator from the team leaders view gets the team leader rules (no margin, no cost tab)
 if (byTid('sim-back')) click(byTid('sim-back')); await sleep(300); await as('vp'); await sleep(300); click(btn('Team leaders')); await sleep(600);
 click(byTid('sim-btn')); await waitFor(() => byTid('sim-search'), 60000);
@@ -100,6 +118,9 @@ await search(tlMine); await pickFirst(); await waitFor(() => txt().includes('Mer
 check('TL: sees revenue and ASP, no GM2, no cost, no P&L', txt().includes('Revenue (EGP)') && txt().includes('ASP bridge') && !txt().includes('GM2') && !txt().includes('Profit and loss') && !txt().includes('Direct cost'));
 click(btn('New merchant')); await sleep(200); setInput(byTid('sim-new-plan'), Object.keys(store.pricing.plans).sort()[3]); await sleep(300);
 check('TL: New merchant has no margin or P&L', txt().includes('Revenue (EGP)') && !txt().includes('GM2') && !txt().includes('Profit and loss'));
+check('TL: peer reference and peer KPIs without GM2 columns or recommendations', txt().includes('Peer reference (merchants with similar volume)') && txt().includes('Selected peer KPIs') && !txt().includes("Peers' GM2") && !txt().includes('Recommended plan'));
+check('TL: no compensation setting (cost only)', (click(btn('Existing merchants simulation')), true) && !txt().includes('Compensation per order'));
+click(btn("How it's calculated")); await sleep(200); check('TL: How it\'s calculated has no cost or GM2 rules', txt().includes('How the numbers are calculated') && !txt().includes('GM2'));
 
 // ===== AM and sales
 const AM = PAYLOAD.org.ams[0].name;

@@ -11,6 +11,11 @@ Output : data/pricing_store.b64 = base64(gzip(JSON)) with
            net   {mm, pick, drop}      middle-mile legs and cost per governorate
            pricing {plans, card}       the rate card, ~295 plans
            m     {id: {month: record}} merchant-month records (a, g, L, P, Y, D, T, Z, X)
+           seg   {id: segment}
+           ind   {tags, combos, acc: {id: combo index}}   industries (New merchant tab, merchant data)
+           peers {months, bands, fields, data: {band: {industry combo: {mains, O, plans: {plan: [13 values]}}}}}
+                 main accounts grouped by monthly orders, last 3 months (New merchant: peer reference). The no-cost pack
+                 zeroes the cost values (file_cost, mm_cost, comp), so peers' GM2 cannot be computed from it.
 
 Usage:
     python scripts/build_pricing.py --export <simulator_export.json> [--ids data/roster_ids.json] [--months 2026-10]
@@ -18,6 +23,10 @@ Usage:
 --ids   keep only these merchants (a JSON list of business ids, or the roster file). Without it every merchant is kept
         and the store is far larger than the app needs.
 --months keep only these months. The calculator needs one month; the Pricing tab compares three.
+Rate card: always from the table mart.v_pricing_rate_card (plus dim.pricing_transit_costs), never from the export (the export's
+         rate card is a copy of the old pricing Google Sheet). Give either --rate-db (needs the REDSHIFT_* variables) or
+         --rate-file + --transit-file + --asof (saved results of sql/pull_pricing_rate_card_packed.sql and sql/pull_pricing_transit_packed.sql).
+         The rate card is built by scripts/refresh_pricing.py.
 
 STATUS: the export is produced outside this repo. docs/DATA_SOURCES.md records which of its inputs have no mart
 source; jobs/refresh_payload.py should replace this script once those sources are agreed.
@@ -71,6 +80,15 @@ def strip_cost(store):
             rec['a'][i_comp] = 0
             rec['a'][i_comp3] = 0
             rec.pop('L', None)               # middle-mile legs
+    if store.get('peers'):                    # peers: file cost, middle-mile cost and compensation per plan are cost data
+        pf = store['peers']['fields']
+        zero = [pf.index(k) for k in ('file_cost', 'mm_cost', 'comp') if k in pf]
+        for by_ind in store['peers']['data'].values():
+            for g in by_ind.values():
+                g.pop('mm', None)
+                for v in g['plans'].values():
+                    for i in zero:
+                        v[i] = 0
     store['margin'] = False
     return store
 
@@ -87,7 +105,7 @@ def build(export_path, keep_ids=None, keep_months=None):
         sys.exit('no months left after --months filter; export has ' + ', '.join(idx['months']))
 
     # index.merchants rows: [id, name, main, segment, plan, ?, [fm, lmf, mat], flags, orders_total, [per-month orders]]
-    cost, plan, main, name = {}, {}, {}, {}
+    cost, plan, main, name, seg = {}, {}, {}, {}, {}
     for row in idx['merchants']:
         mid = row[0]
         if keep_ids is not None and mid not in keep_ids:
@@ -95,6 +113,7 @@ def build(export_path, keep_ids=None, keep_months=None):
         name[mid] = row[1]
         main[mid] = row[2]
         plan[mid] = row[4]
+        seg[mid] = row[3]
         if isinstance(row[6], list) and len(row[6]) >= 3:
             cost[mid] = [round(float(x), 6) for x in row[6][:3]]
 
@@ -129,11 +148,20 @@ def build(export_path, keep_ids=None, keep_months=None):
         'name': name,
         'net': net,
         'm': m,
+        'seg': seg,
         'pricing': {'plans': pricing['plans'], 'card': pricing['card']},
         # cost overrides the simulator's owner saved outside the rate card (see docs/DATA_SOURCES.md)
         'cost_overrides': (d.get('owner_cost_changes') or {}).get('settings/costs') or {},
         'margin': True,
     }
+    ind = f.get('data/industry.json')
+    if ind:                                   # industries of the kept accounts and their main accounts
+        wanted = keep | set(main.values())
+        store['ind'] = {'asof': ind.get('asof'), 'tags': ind['tags'], 'combos': ind['combos'],
+                        'acc': {k: v for k, v in ind['acc'].items() if k in wanted}}
+    peers = f.get('data/peers.json')
+    if peers:                                 # aggregates over every main account (no merchant detail), kept whole
+        store['peers'] = {k: peers[k] for k in ('asof', 'months', 'bands', 'fields', 'data') if k in peers}
     return store, len(m)
 
 
@@ -147,7 +175,15 @@ if __name__ == '__main__':
                     help='keep cost and GM2 in the pack. DEFAULT is revenue and ASP only: AMs and sales must not see cost or GM2, '
                          'and a pack that contains cost can be read by anyone who opens the portal')
     ap.add_argument('--no-cost', action='store_true', help='kept for compatibility: this is now the default')
+    ap.add_argument('--rate-db', action='store_true', help='read the rate card from Redshift (mart.v_pricing_rate_card)')
+    ap.add_argument('--rate-file', help='saved result of sql/pull_pricing_rate_card_packed.sql')
+    ap.add_argument('--transit-file', help='saved result of sql/pull_pricing_transit_packed.sql')
+    ap.add_argument('--asof', help='with --rate-file: max(loaded_at) of mart.v_pricing_rate_card, YYYY-MM-DD')
     a = ap.parse_args()
+    if not (a.rate_db or (a.rate_file and a.asof)):
+        sys.exit('the rate card must come from mart.v_pricing_rate_card: pass --rate-db, or --rate-file, --transit-file and --asof')
+    sys.path.insert(0, str(ROOT / 'scripts'))
+    import refresh_pricing as RP
 
     ids = None
     if a.ids:
@@ -155,6 +191,14 @@ if __name__ == '__main__':
         ids = set(raw if isinstance(raw, list) else raw.keys())
 
     store, n = build(a.export, ids, set(a.months) if a.months else None)
+    # replace the export's rate card (a copy of the old Google Sheet) with the table's
+    rate, transit = RP.fetch() if a.rate_db else RP.from_files(a.rate_file, a.transit_file, a.asof)
+    card, skipped = RP.build(rate, transit, store['pricing'].get('card'))
+    store['pricing'] = {'plans': card['plans'], 'card': card['card']}
+    store['pricing_asof'] = card['asof']
+    store['pricing_source'] = 'mart.v_pricing_rate_card'
+    print('rate card: %d plans from mart.v_pricing_rate_card, loaded %s%s'
+          % (len(card['plans']), card['asof'], ' · origin dependent prices with no transit cost: %d' % len(skipped) if skipped else ''))
     a.no_cost = not a.with_cost
     if a.no_cost:
         store = strip_cost(store)
