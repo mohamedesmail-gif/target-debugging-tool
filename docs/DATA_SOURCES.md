@@ -59,7 +59,7 @@ is a good precedent: one row per key, loaded on a schedule, with a `loaded_at`).
 
 ## What is fixed, and when it goes stale
 - Costs and the GM2 benchmark are frozen at **September 2026**. They do not move until someone reloads them.
-- The rate card was copied on **2026-11-03**, the merchant data refreshed on **2026-11-02**.
+- The rate card comes from `mart.v_pricing_rate_card` (loaded **2026-11-29 05:15 UTC** in the current packs); the merchant data was refreshed on **2026-11-02**.
 - The pack has no refresh job yet. `jobs/refresh_payload.py` should build it once the sources above are agreed;
   until then it is rebuilt by hand from a simulator export.
 
@@ -104,6 +104,27 @@ pack is readable by anyone who can open the page. The second is only safe once a
   "current plan" column will not match what was billed.
 - Orders on a lane or size the rate card does not cover are dropped from the simulated revenue. The calculator says
   so when it happens.
+
+## Rate card: the table replaced the pricing sheet (2026-11-29)
+- The packs no longer use the pricing Google Sheet. `pricing`, `card` and `pricing_asof` come from `mart.v_pricing_rate_card` and, for the
+  origin dependent plans (Ali's copy - 3-A, LC-Waikiki, Offline, SuperJet), `dim.pricing_transit_costs`. Each pack records `pricing_source`.
+- `scripts/build_pricing.py` now refuses to run without the table (`--rate-db`, or `--rate-file`, `--transit-file` and `--asof`), so the
+  export's copy of the sheet can never reach a pack again. `jobs/refresh_payload.py` step 9 refreshes the rate card of the packs from the table
+  on every run (`PRICING=0` skips it; `PRICING_UPLOAD=1` also uploads both packs next to `payload.json`).
+- How it was done on 2026-11-29 (no direct connection from the build sandbox): `sql/pull_pricing_rate_card_packed.sql` (20,223 rows in 81
+  packed rows) and `sql/pull_pricing_transit_packed.sql` (196 rows) were run in Metabase, saved to `data/pricing_source/`, then
+  `python3 scripts/refresh_pricing.py --rate-file data/pricing_source/rate_card.json --transit-file data/pricing_source/transit_costs.json --asof 2026-11-29`.
+  Rebuilding both packs from the export with `build_pricing.py` and the same files gives identical packs.
+- Sheet (2026-11-03) against table (2026-11-29): 295 plans against 321. 26 plans are new (for example EGY-4D-7K, the *-OP5 plans,
+  HealthyPharma, HoneyBee), none was removed. Prices differ on 3 plans: Warehousing-EGY-Traders (send Cairo to sector 1-7: sheet
+  45,49,56,69,69,84,102; table 50,54,58,71,71,86,104), LC-Waikiki (table has exact decimals, for example 44.94 instead of 45) and FX2B
+  (exchange prices, for example 106 to 103). Fee rules differ on 15 plans: the table turns the allow to open fee on (5 EGP, 3 for BRASHIA)
+  for BRASHIA, BS Derma, EGY-Bulky, EGY-TRADERS-1 to 4, LC-Waikiki, Nuqta, PALMA, TownTeam, VENDOOR, Warehousing-EGY-Traders and
+  knife-2-COD5K-ND; Dubai Phone extra COD is 0.5% above 8,000 (sheet 1% above 3,000); LC-Waikiki extra COD threshold 5,000 (sheet 3,000).
+- Effect on the check "current plan re-simulated vs actual October revenue" (`tests/pricing.mjs`): 99.5% of single-plan merchants within
+  1% with the sheet, 98.8% with the table. The 45 merchants that moved are on VENDOOR (17), Warehousing-EGY-Traders (10), EGY-TRADERS-1 to 4
+  (14), knife-2-COD5K-ND (2), BS Derma (1) and BRASHIA (1): October was billed without the allow to open fee that the table now applies.
+  Either these plans changed after October, or `opening_package_fee_is_applied` means something else. To confirm with finance.
 
 ## Refreshing the rate card from Redshift (2026-11-16)
 `python3 scripts/refresh_pricing.py --compare` prints how Redshift differs from the rate card in the pack (plans added or removed, plans whose

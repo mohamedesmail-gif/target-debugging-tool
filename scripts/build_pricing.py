@@ -23,6 +23,10 @@ Usage:
 --ids   keep only these merchants (a JSON list of business ids, or the roster file). Without it every merchant is kept
         and the store is far larger than the app needs.
 --months keep only these months. The calculator needs one month; the Pricing tab compares three.
+Rate card: always from the table mart.v_pricing_rate_card (plus dim.pricing_transit_costs), never from the export (the export's
+         rate card is a copy of the old pricing Google Sheet). Give either --rate-db (needs the REDSHIFT_* variables) or
+         --rate-file + --transit-file + --asof (saved results of sql/pull_pricing_rate_card_packed.sql and sql/pull_pricing_transit_packed.sql).
+         The rate card is built by scripts/refresh_pricing.py.
 
 STATUS: the export is produced outside this repo. docs/DATA_SOURCES.md records which of its inputs have no mart
 source; jobs/refresh_payload.py should replace this script once those sources are agreed.
@@ -171,7 +175,15 @@ if __name__ == '__main__':
                     help='keep cost and GM2 in the pack. DEFAULT is revenue and ASP only: AMs and sales must not see cost or GM2, '
                          'and a pack that contains cost can be read by anyone who opens the portal')
     ap.add_argument('--no-cost', action='store_true', help='kept for compatibility: this is now the default')
+    ap.add_argument('--rate-db', action='store_true', help='read the rate card from Redshift (mart.v_pricing_rate_card)')
+    ap.add_argument('--rate-file', help='saved result of sql/pull_pricing_rate_card_packed.sql')
+    ap.add_argument('--transit-file', help='saved result of sql/pull_pricing_transit_packed.sql')
+    ap.add_argument('--asof', help='with --rate-file: max(loaded_at) of mart.v_pricing_rate_card, YYYY-MM-DD')
     a = ap.parse_args()
+    if not (a.rate_db or (a.rate_file and a.asof)):
+        sys.exit('the rate card must come from mart.v_pricing_rate_card: pass --rate-db, or --rate-file, --transit-file and --asof')
+    sys.path.insert(0, str(ROOT / 'scripts'))
+    import refresh_pricing as RP
 
     ids = None
     if a.ids:
@@ -179,6 +191,14 @@ if __name__ == '__main__':
         ids = set(raw if isinstance(raw, list) else raw.keys())
 
     store, n = build(a.export, ids, set(a.months) if a.months else None)
+    # replace the export's rate card (a copy of the old Google Sheet) with the table's
+    rate, transit = RP.fetch() if a.rate_db else RP.from_files(a.rate_file, a.transit_file, a.asof)
+    card, skipped = RP.build(rate, transit, store['pricing'].get('card'))
+    store['pricing'] = {'plans': card['plans'], 'card': card['card']}
+    store['pricing_asof'] = card['asof']
+    store['pricing_source'] = 'mart.v_pricing_rate_card'
+    print('rate card: %d plans from mart.v_pricing_rate_card, loaded %s%s'
+          % (len(card['plans']), card['asof'], ' · origin dependent prices with no transit cost: %d' % len(skipped) if skipped else ''))
     a.no_cost = not a.with_cost
     if a.no_cost:
         store = strip_cost(store)

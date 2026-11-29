@@ -129,6 +129,12 @@ if __name__ == '__main__':
         json.dump(man, open(H / 'manifest.json', 'w'), indent=1)
         sh(S / 'build_history.py', '--manifest', H / 'manifest.json')
     sh(S / 'assemble.py')
+    # 9) pricing simulator: the rate card of the pricing packs comes from the table mart.v_pricing_rate_card (+ dim.pricing_transit_costs),
+    #    not from the old pricing Google Sheet. Rewrites pricing / card / pricing_asof in data/pricing_store.b64 and data/pricing_store_full.b64
+    #    (skipped when there is no pack in data/, or with PRICING=0). PRICING_UPLOAD=1 also uploads both packs next to payload.json.
+    packs = [DATA / f for f in ('pricing_store.b64', 'pricing_store_full.b64') if (DATA / f).exists()]
+    if packs and os.environ.get('PRICING', '1') != '0':
+        sh(S / 'refresh_pricing.py')
     out = ROOT / 'dist' / 'payload.json'; print('payload', out, round(out.stat().st_size / 1e6, 1), 'MB')
     if os.environ.get('S3_BUCKET'):
         import boto3; boto3.client('s3').upload_file(str(out), os.environ['S3_BUCKET'], os.environ.get('S3_KEY', 'payload.json'), ExtraArgs={'ContentType': 'application/json', 'CacheControl': 'max-age=300'}); print('uploaded to s3://%s/%s' % (os.environ['S3_BUCKET'], os.environ.get('S3_KEY', 'payload.json')))
@@ -136,3 +142,7 @@ if __name__ == '__main__':
             if e['key'] == 'cur': continue
             k = os.path.join(os.path.dirname(os.environ.get('S3_KEY', 'payload.json')), 'payload-%s.json' % e['key'])
             boto3.client('s3').upload_file(str(ROOT / 'dist' / ('payload-%s.json' % e['key'])), os.environ['S3_BUCKET'], k, ExtraArgs={'ContentType': 'application/json', 'CacheControl': 'max-age=3600'}); print('uploaded', k)
+        if packs and os.environ.get('PRICING_UPLOAD') == '1':   # the full pack holds cost: upload it only where access is restricted (docs/DATA_SOURCES.md)
+            for f in packs:
+                k = os.path.join(os.path.dirname(os.environ.get('S3_KEY', 'payload.json')), f.name)
+                boto3.client('s3').upload_file(str(f), os.environ['S3_BUCKET'], k, ExtraArgs={'ContentType': 'text/plain', 'CacheControl': 'max-age=3600'}); print('uploaded', k)

@@ -155,7 +155,7 @@ function simExisting(store, ids, month, o, compMode) {
     const po = simPlanOf(store, p), pl = plan || po.plan; if (!pl) return null;
     return PRC_ENG.simulate(p.base, store.pricing, { plan: pl, curPlan: po.plan, k, keepRto: o.keepRto !== false, keepPromo: o.keepPromo !== false, colour: col || null }, C);
   }).filter(Boolean));
-  parts.forEach((p) => { const po = simPlanOf(store, p); if (po.fallback) notes.push((store.name[p.id] || p.id) + ": the current plan " + (po.wanted || "(none)") + " is not in the pricing sheet, so the plan with most orders this month (" + (po.plan || "none") + ") is used."); });
+  parts.forEach((p) => { const po = simPlanOf(store, p); if (po.fallback) notes.push((store.name[p.id] || p.id) + ": the current plan " + (po.wanted || "(none)") + " is not in the rate card, so the plan with most orders this month (" + (po.plan || "none") + ") is used."); });
   const act = simSum(parts.map((p) => PRC_ENG.actual(p.base, C)));
   const cur = run(null, 1, null);
   const planX = doPlan ? o.newPlan : null;
@@ -182,7 +182,7 @@ function simExisting(store, ids, month, o, compMode) {
   if (doPlan && anyDisc) { cols.push({ name: "New plan: " + o.newPlan + ", before discounts", r: s1 }); cols.push({ name: "New plan: " + o.newPlan + ", after discounts", r: s3 }); finName = "New plan after discounts"; }
   else if (doPlan) { cols.push({ name: "New plan: " + o.newPlan, r: s3 }); finName = "New plan"; }
   else if (anyDisc && cur) { cols.push({ name: "Current plan, after discounts", r: s3 }); finName = "Current plan after discounts"; }
-  if (doPlan && s1 && s1.missingPriceOrders > 0) notes.push(fmt(s1.missingPriceOrders, 0) + " orders have an order type with no price in the sheet and are left out of shipping revenue.");
+  if (doPlan && s1 && s1.missingPriceOrders > 0) notes.push(fmt(s1.missingPriceOrders, 0) + " orders have an order type with no price in the rate card and are left out of shipping revenue.");
   return { C, parts, base, act, cur, s1, s2, fin: s3, cols, finName, notes, pool, pd, validNew, doPlan, doRto, doPromo };
 }
 
@@ -476,7 +476,7 @@ function SimExistingTab({ store, viewer, canMargin, initialId, costVer }) {
         <div style={{ flex: "0 0 340px", maxWidth: "100%", display: "flex", flexDirection: "column", gap: 12 }}>
           {types.plan && (
             <SimCard title="New price plan">
-              <SimField label="Plan to simulate" hint={newPlan && !store.pricing.plans[newPlan] ? "This plan is not in the pricing sheet." : (store.pricing.card[newPlan] || {}).type || ""}>
+              <SimField label="Plan to simulate" hint={newPlan && !store.pricing.plans[newPlan] ? "This plan is not in the rate card." : (store.pricing.card[newPlan] || {}).type || ""}>
                 <input data-testid="sim-plan" style={SIM_IN} list="sim-plans" value={newPlan} onChange={(e) => setNewPlan(e.target.value)} placeholder="Pick a plan…" autoComplete="off" />
                 <datalist id="sim-plans">{prcPlanList(store, curPlan).map((p) => <option key={p} value={p} />)}</datalist>
               </SimField>
@@ -858,7 +858,7 @@ function SimHowTab({ store, canMargin }) {
       <L items={[
         "Orders: every order with a final status in the month (delivered or returned), from the deliveries table. Deleted orders and status 48 are excluded. Bosta internal accounts are excluded.",
         "Months: " + store.months.slice().sort().join(", ") + ". Merchant data as of " + store.asof + ".",
-        "Prices: the rate card (plan prices and plan card), copied on " + (store.pricing_asof || store.asof) + ".",
+        "Prices: the rate card (plan prices and fee rules) from the table mart.v_pricing_rate_card, loaded on " + (store.pricing_asof || store.asof) + ".",
         m && "Costs per merchant: first mile, last mile fixed and packaging materials per order come from the September 2026 profitability file, per main account (sub-accounts use their main account's figures). Middle mile is rebuilt from each merchant's own pickup and drop-off governorates. Other costs come from the Cost assumptions tab.",
         m && "Compensation: per order, for the selected month or the 3 months ending in it (Settings, Compensation per order).",
         "Industry: the business's industry categories; when blank, the latest monthly industry. One merchant can have several industries; each counts separately. A main account with no industry of its own takes the industry of its sub-account with the most orders.",

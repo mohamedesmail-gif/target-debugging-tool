@@ -52,6 +52,7 @@ The app has no embedded data: `docs/DATA_SOURCES.md` lists every data point and 
 Every view starts with a Live block (parcels created and picked up today, from `fact.deliveries_live`), above the targets. Feed: `jobs/refresh_live.py` writes `live.json` every minute; the page reads it. Details and rules: `docs/LIVE.md`.
 
 ## Latest changes (Nov 29)
+- Pricing simulator: the rate card now comes from the table `mart.v_pricing_rate_card` (with `dim.pricing_transit_costs`), not the pricing Google Sheet. `build_pricing.py` refuses to run without it and the refresh job updates it on every run. See docs/DATA_SOURCES.md, "Rate card: the table replaced the pricing sheet".
 - Live, VP view: adds up every business in the live file with no condition (any segment, with or without an AM, any account type), so it equals the warehouse total. Other views are unchanged. `docs/LIVE.md`.
 - Pricing simulator brought in line with the Merchant Pricing Simulator: peer reference and selected peer KPIs, industry, size mix,
   Settings (keep RTO / promo discount, compensation basis), How it's calculated tab, Export PDF, editable Cost assumptions for the VP

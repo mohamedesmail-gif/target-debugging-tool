@@ -17,8 +17,11 @@ Usage:
     export REDSHIFT_HOST=... REDSHIFT_DB=... REDSHIFT_USER=... REDSHIFT_PASSWORD=...
     python3 scripts/refresh_pricing.py            # rewrites data/pricing_store.b64 and data/pricing_store_full.b64
     python3 scripts/refresh_pricing.py --compare  # only prints how the new rate card differs from the one in the pack
-STATUS: the logic is tested on rows shaped like the view (tests/test_refresh_pricing.py). The database connection has NOT been run
-from the build sandbox (no warehouse credentials there).
+    # without a database connection: the results of sql/pull_pricing_rate_card_packed.sql and sql/pull_pricing_transit_packed.sql
+    # saved as Metabase result files (as done on 2026-11-29, rate card loaded 2026-11-29 05:15 UTC)
+    python3 scripts/refresh_pricing.py --rate-file data/pricing_source/rate_card.json --transit-file data/pricing_source/transit_costs.json
+STATUS: the logic is tested on rows shaped like the view (tests/test_refresh_pricing.py). The file input was run on 2026-11-29.
+The direct database connection (fetch) has NOT been run from the build sandbox (no warehouse credentials there).
 """
 import argparse, base64, gzip, json, os, pathlib, sys
 
@@ -122,15 +125,54 @@ def fetch():
     return rate, transit
 
 
+def packed_rows(path):
+    """Rows of a Metabase result file of the packed queries: each row is [src_name, bucket, n, packed]; packed = rows joined by '^',
+    fields joined by '~'. Checks that every bucket has n rows."""
+    d = json.load(open(path, encoding='utf-8'))
+    if isinstance(d, list):
+        d = json.loads(d[0]['text'])
+    out = []
+    for src, bucket, n, packed in d['data']['rows']:
+        part = [x.split('~') for x in packed.split('^')] if packed else []
+        assert len(part) == int(n), (path, bucket, len(part), n)
+        out += part
+    return out
+
+
+def from_files(rate_file, transit_file, asof):
+    """Same output as fetch(), from the saved results of the two packed queries."""
+    num = lambda v: float(v) if v not in ('', None) else None
+    rate = []
+    for f in packed_rows(rate_file):
+        assert len(f) == len(RATE_COLS) - 1, ('rate row has %d fields' % len(f), f[:3])
+        r = dict(zip(RATE_COLS[:-1], f))
+        for k in ('od', 'ato_on', 'xcod_on', 'nd_on'):
+            r[k] = r[k] == '1'
+        for k in ('pbf', 'plbf', 'dp', 'sp', 'normal', 'lb', 'hb', 'large', 'xlarge', 'white', 'ato', 'flex', 'xcod', 'xcod_lim', 'nd', 'nd_min'):
+            r[k] = num(r[k])
+        r['loaded_at'] = asof
+        rate.append(r)
+    transit = [(p, int(o), int(d), num(c)) for p, o, d, c in packed_rows(transit_file)] if transit_file else []
+    return rate, transit
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--compare', action='store_true', help='print differences only, change nothing')
+    ap.add_argument('--rate-file', help='saved result of sql/pull_pricing_rate_card_packed.sql (instead of a database connection)')
+    ap.add_argument('--transit-file', help='saved result of sql/pull_pricing_transit_packed.sql')
+    ap.add_argument('--asof', default=None, help='with --rate-file: the date the rate card was loaded (max loaded_at), YYYY-MM-DD')
     a = ap.parse_args()
     packs = [p for p in (DATA / 'pricing_store.b64', DATA / 'pricing_store_full.b64') if p.exists()]
     if not packs:
         sys.exit('no pricing pack in data/')
     first = load_pack(packs[0])
-    rate, transit = fetch()
+    if a.rate_file:
+        if not a.asof:
+            sys.exit('--rate-file needs --asof (select max(loaded_at) from mart.v_pricing_rate_card)')
+        rate, transit = from_files(a.rate_file, a.transit_file, a.asof)
+    else:
+        rate, transit = fetch()
     new, skipped = build(rate, transit, first['pricing'].get('card'))
     only_old, only_new, diff = compare(first['pricing']['plans'], new['plans'])
     print('plans: pack %d, Redshift %d' % (len(first['pricing']['plans']), len(new['plans'])))
@@ -145,6 +187,7 @@ def main():
         s = load_pack(p)
         s['pricing'] = {'plans': new['plans'], 'card': new['card']}
         s['pricing_asof'] = new['asof']
+        s['pricing_source'] = 'mart.v_pricing_rate_card'
         save_pack(p, s)
         print('updated', p.name, 'rate card as of', new['asof'])
 
