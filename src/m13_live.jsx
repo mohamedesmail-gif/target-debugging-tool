@@ -1,18 +1,21 @@
 // ============================================================================
 // Live section (top of every view, above the targets): parcels created and picked up today, from fact.deliveries_live.
 // The numbers come from live.json (built every minute by jobs/refresh_live.py from sql/live_rows.sql). The file holds one row per business,
-// so each view adds up only the merchants of its own portfolio, except the VP view: it adds up EVERY business in the file, with no condition
-// (any segment, any or no AM, any account type). docs/LIVE.md explains the feed.
+// so each view adds up only the merchants of its own people, except the VP view: it adds up EVERY business in the file, with no condition
+// (any segment, any or no AM, any account type). From file v2 on, each row also carries the business's owner today (public.businesses,
+// read on every refresh): the AM, team leader and head views count by that owner, so a new or reassigned merchant shows within a minute,
+// and a head or team leader who owns merchants directly sees them. docs/LIVE.md explains the feed.
 //   window.PORTAL_CONFIG.liveUrl : where to read it (default "/live.json")
 //   window.PORTAL_CONFIG.live    : a snapshot inside the page (used by the offline file, and as a fallback when the feed cannot be read)
 // ============================================================================
 const LIVE_EVERY_MS = 60000;
 const LIVE_STALE_MIN = 15; // older than this: the dot turns grey and the card says how old the data is
 const LIVE_COLS = ["id", "c_t", "c_ys", "c_b", "p_t", "p_ys", "p_b", "pc_t", "c_y", "c_yy", "p_y", "p_yy", "pc_y"];
+const LIVE_O = LIVE_COLS.length;   // v2: index of the "o" column (owner, an index into the file's "owners"; -1 = no owner)
 const LiveStore = (() => {
   const cfg = (typeof window !== "undefined" && window.PORTAL_CONFIG) || {};
   const s = { data: null, snapshot: false, error: null, loading: false, subs: new Set(), timer: null, idx: null, okAt: null };
-  const ok = (d) => d && Array.isArray(d.rows) && Array.isArray(d.cols) && d.cols.join() === LIVE_COLS.join();
+  const ok = (d) => d && Array.isArray(d.rows) && Array.isArray(d.cols) && (d.cols.join() === LIVE_COLS.join() || (d.cols.join() === LIVE_COLS.concat("o").join() && Array.isArray(d.owners)));
   const set = (d, snapshot) => { s.data = d; s.snapshot = snapshot; s.idx = new Map(d.rows.map((r) => [r[0], r])); };
   if (ok(cfg.live)) set(cfg.live, true);
   const tell = () => s.subs.forEach((f) => f());
@@ -49,10 +52,28 @@ function liveAgeMin(asOf) {
   } catch (e) { return null; }
 }
 const liveAgeText = (min) => (min == null ? "" : min < 60 ? min + " min ago" : min < 1440 ? Math.floor(min / 60) + " h ago" : Math.floor(min / 1440) + " d ago");
-// which merchants a view adds up: the roster merchants of the AM / team / head, or the new + last-month merchants of a sales rep.
-// The VP adds up every business of the live file (LiveSection passes all its rows), so the VP total equals the warehouse total.
-function liveScopeIds(kind, ent) {
+// which merchants a view adds up. The VP: every business of the live file (null; LiveSection passes all its rows), so the VP total equals the
+// warehouse total. A sales rep: the new + reactivated + churned merchants of the sales month.
+// An AM, team leader or head, file v2 (owner in the file): the businesses owned TODAY by the people of the view (the AM; for a team leader
+// its AMs and itself; for a head its AMs, its team leaders and itself), plus the merchants of its sales reps, as the targets views do.
+// Older file (no owner): the merchants of the portfolios built with the daily payload.
+const liveNorm = (x) => String(x || "").trim().replace(/\s+/g, " ").toLowerCase();
+function livePeople(kind, ent) {
+  const mem = orgMembers(kind, ent), n = new Set(mem.ams.map((a) => liveNorm(a.name)));
+  if (kind === "tl" || kind === "head") n.add(liveNorm(ent.name));
+  if (kind === "head") ORG.tls.filter((t) => t.headId === ent.id).forEach((t) => n.add(liveNorm(t.name)));
+  n.delete("-"); n.delete("");
+  return { mem, n };
+}
+function liveScopeIds(kind, ent, live) {
   if (kind === "vp") return null;
+  if (live && live.cols.length > LIVE_O && (kind === "am" || kind === "tl" || kind === "head")) {
+    const { mem, n } = livePeople(kind, ent);
+    const mine = new Set(live.owners.map((o, i) => (n.has(liveNorm(o)) ? i : -1)).filter((i) => i >= 0));
+    const ids = new Set(live.rows.filter((r) => mine.has(r[LIVE_O])).map((r) => r[0]));
+    mem.sales.forEach((x) => (x.newList || []).concat(x.reactList || [], x.cohortList || []).forEach((l) => ids.add(l[0])));   // + the merchants of the view's sales reps
+    return ids;
+  }
   if (kind === "sales") return new Set((ent.newList || []).concat(ent.reactList || [], (ent.cohortList || []).filter((x) => !(x[3] > 0))).map((x) => x[0]));   // the sales view's merchants: new, reactivations, churned
   return new Set(leadScope(kind, ent).rows.map((r) => r.id));
 }
@@ -64,7 +85,7 @@ const LIVE_NAME = (() => {
 })();
 function liveSum(idx, ids) {
   const t = new Array(LIVE_COLS.length).fill(0), by = [];
-  ids.forEach((id) => { const r = idx.get(id); if (!r) return; for (let i = 1; i < r.length; i++) t[i] += r[i]; by.push(r); });
+  ids.forEach((id) => { const r = idx.get(id); if (!r) return; for (let i = 1; i < LIVE_O; i++) t[i] += r[i]; by.push(r); });
   return { t, by };
 }
 const livePct = (a, b) => (b > 0 ? ((a - b) / b) * 100 : null);
@@ -74,10 +95,10 @@ function LiveChip({ pct, label }) {
   const up = pct >= 0, c = up ? COLORS.teal : COLORS.coral, v = Math.round(Math.abs(pct));
   return <span aria-label={label + " " + (up ? "up " : "down ") + v + " percent"} style={{ display: "inline-flex", alignItems: "center", gap: 4, background: up ? COLORS.tealDim : COLORS.coralDim, color: c, borderRadius: 999, padding: "2px 9px", fontSize: 12, fontWeight: 700, whiteSpace: "nowrap" }}><span aria-hidden="true" style={{ fontSize: 9 }}>{up ? "▲" : "▼"}</span>{v > 999 ? "999%+" : v + "%"}</span>;
 }
-function LiveMerchants({ title, by, col, ci }) {
+function LiveMerchants({ title, by, col, ci, owners }) {
   const [q, setQ] = useState(""); const [all, setAll] = useState(false);
   const ql = q.trim().toLowerCase();
-  const rows = by.filter((r) => r[col] > 0).map((r) => ({ id: r[0], c: r[ci.c], p: r[ci.p], ...(LIVE_NAME.get(r[0]) || {}) }))
+  const rows = by.filter((r) => r[col] > 0).map((r) => { const x = { id: r[0], c: r[ci.c], p: r[ci.p], ...(LIVE_NAME.get(r[0]) || {}) }; if (owners && r.length > LIVE_O) x.am = r[LIVE_O] >= 0 ? owners[r[LIVE_O]] : null; return x; })   // v2: the owner today
     .filter((r) => !ql || ((r.name || "") + " " + r.id + " " + (r.am || "") + " " + leadSegLabel(r.seg)).toLowerCase().includes(ql))
     .sort((a, b) => (col === ci.cKey ? b.c - a.c : b.p - a.p));
   const shown = all ? rows : rows.slice(0, 50);
@@ -113,8 +134,8 @@ function LiveSection({ kind, ent }) {
   const L = useLive();
   const [day, setDay] = useState("today"); // "today" | "yesterday"
   const [open, setOpen] = useState(null);   // "created" | "picked"
-  const ids = useMemo(() => liveScopeIds(kind, ent), [kind, ent]);
   const live = L.data;
+  const ids = useMemo(() => liveScopeIds(kind, ent, live), [kind, ent, live]);
   const S = useMemo(() => (live ? liveSum(L.idx, ids || Array.from(L.idx.keys())) : null), [live, ids]);   // VP (ids null): every business of the file
   const card = { ...UI.card, padding: "16px 18px" };
   if (!live || !S) {
@@ -188,10 +209,10 @@ function LiveSection({ kind, ent }) {
           <button onClick={() => setOpen(open === "created" ? null : "created")} aria-expanded={open === "created"} style={{ ...UI.btnPrimary, padding: "14px 18px", fontSize: 14, borderRadius: 18 }}>Created by merchant</button>
           <button onClick={() => setOpen(open === "picked" ? null : "picked")} aria-expanded={open === "picked"} style={{ ...UI.btnPrimary, padding: "14px 18px", fontSize: 14, borderRadius: 18 }}>Picked up by merchant</button>
         </div>
-        {open && <LiveMerchants key={open + day} title={(open === "created" ? "Created " : "Picked up ") + when + " by merchant"} by={S.by} col={col(open)} ci={ci} />}
+        {open && <LiveMerchants key={open + day} title={(open === "created" ? "Created " : "Picked up ") + when + " by merchant"} by={S.by} col={col(open)} ci={ci} owners={live.owners} />}
       </div>
       <div style={{ fontSize: 11.5, color: COLORS.textFaint, marginTop: 8, lineHeight: 1.5 }}>
-        {kind === "sales" ? "Merchants of this sales rep in the sales month (new, reactivations and churned from last sales month's new)." : kind === "vp" ? "Every business in the live table: all segments, with or without an AM, every account type." : "Merchants in this portfolio."} Source: fact.deliveries_live.{L.error && !L.snapshot ? " The last refresh failed (" + L.error + "); showing the last numbers read." : ""}{L.snapshot ? " This is a snapshot kept in the page; there is no live connection." : ""}
+        {kind === "sales" ? "Merchants of this sales rep in the sales month (new, reactivations and churned from last sales month's new)." : kind === "vp" ? "Every business in the live table: all segments, with or without an AM, every account type." : live.cols.length > LIVE_O && (kind === "am" || kind === "tl" || kind === "head") ? (kind === "am" ? "Merchants this AM owns today" : "Merchants owned today by the AMs of this view" + (kind === "head" ? ", its team leaders and the head" : " and the team leader") + ", plus the merchants of its sales reps") + " (owner from public.businesses, read with the live numbers)." : "Merchants in this portfolio."} Source: fact.deliveries_live.{L.error && !L.snapshot ? " The last refresh failed (" + L.error + "); showing the last numbers read." : ""}{L.snapshot ? " This is a snapshot kept in the page; there is no live connection." : ""}
       </div>
     </div>
   );

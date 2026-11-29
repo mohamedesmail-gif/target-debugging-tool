@@ -13,14 +13,15 @@ for ch in sel:                                                          # split 
     else: cur_ += ch
 parts.append(cur_.strip())
 cols = [re.split(r' as ', x)[-1].split('.')[-1].strip() for x in parts]
-assert cols == ['business_id'] + R.COLS[1:], cols                      # the SQL columns and the file columns are the same list, in the same order
+assert cols == ['business_id'] + R.COLS[1:] + ['owner'], cols                      # the SQL columns and the file columns are the same list, in the same order
 calls = []
 def fake(q):
     calls.append(q)
-    return [('2026-11-21', '2026-11-21 23:50:18', 0, 1)] if 'as bw_p' in q else [('a1', 3, 1, 0, 4, 0, 0, 2, 5, 6, 7, 8, 9), ('b2', None, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)]
+    return [('2026-11-21', '2026-11-21 23:50:18', 0, 1)] if 'as bw_p' in q else [('a1', 3, 1, 0, 4, 0, 0, 2, 5, 6, 7, 8, 9, 'Mayar Adel'), ('b2', None, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, None), ('c3', 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, ' Mayar Adel ')]
 live = R.build_live(fake, 7000)
-assert live['cols'] == R.COLS and live['asOf'] == '2026-11-21 23:50:18' and live['day'] == '2026-11-21' and (live['bwC'], live['bwP']) == (0, 1)
-assert live['rows'][0] == ['a1', 3, 1, 0, 4, 0, 0, 2, 5, 6, 7, 8, 9] and live['rows'][1][1] == 0           # NULL counts become 0
+assert live['cols'] == R.COLS + ['o'] and live['v'] == 2 and live['owners'] == ['Mayar Adel'] and live['asOf'] == '2026-11-21 23:50:18' and live['day'] == '2026-11-21' and (live['bwC'], live['bwP']) == (0, 1)
+assert live['rows'][0] == ['a1', 3, 1, 0, 4, 0, 0, 2, 5, 6, 7, 8, 9, 0] and live['rows'][1][1] == 0           # NULL counts become 0
+assert live['rows'][1][-1] == -1 and live['rows'][2][-1] == 0                                                  # no owner = -1; the same owner is listed once
 assert '7000' in calls[0] and '7000' in calls[1]
 d = pathlib.Path(tempfile.mkdtemp()); R.write_atomic(d / 'x' / 'live.json', live)
 assert json.loads((d / 'x' / 'live.json').read_text())['rows'][0][0] == 'a1' and not (d / 'x' / 'live.json.tmp').exists()

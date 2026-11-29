@@ -12,6 +12,9 @@ import argparse, json, os, pathlib, sys, time, datetime
 ROOT = pathlib.Path(__file__).resolve().parents[1]; SQL = ROOT / 'sql'
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 COLS = ['id', 'c_t', 'c_ys', 'c_b', 'p_t', 'p_ys', 'p_b', 'pc_t', 'c_y', 'c_yy', 'p_y', 'p_yy', 'pc_y']   # the portal checks this exact list
+# v2 of the file: one more column "o" = index of the business's owner today in "owners" (-1 = no owner). The SQL returns the owner's name
+# as its last column; the names are listed once in "owners" to keep the file small.
+FILE_COLS = COLS + ['o']
 
 def sql_text(name, min_day):
     return (SQL / name).read_text(encoding='utf-8').replace('__MIN_DAY__', str(int(min_day))).strip().rstrip(';')
@@ -21,10 +24,17 @@ def build_live(run, min_day=10000):
     meta = run(sql_text('live_meta.sql', min_day))
     assert len(meta) == 1, 'live_meta.sql must return one row'
     dt, cut, bw_c, bw_p = meta[0]
-    rows = [[str(r[0])] + [int(v or 0) for v in r[1:]] for r in run(sql_text('live_rows.sql', min_day))]
-    assert rows, 'live_rows.sql returned no rows: the table is empty or the clock is wrong'
-    assert all(len(r) == len(COLS) for r in rows), 'live_rows.sql must return %d columns' % len(COLS)
-    return {'v': 1, 'asOf': str(cut)[:19], 'day': str(dt)[:10], 'bwC': int(bw_c), 'bwP': int(bw_p), 'cols': COLS, 'rows': rows, 'source': 'fact.deliveries_live', 'builtAt': datetime.datetime.utcnow().strftime('%Y-%m-%d %H:%M:%S') + ' UTC'}
+    raw = run(sql_text('live_rows.sql', min_day))
+    assert raw, 'live_rows.sql returned no rows: the table is empty or the clock is wrong'
+    assert all(len(r) == len(COLS) + 1 for r in raw), 'live_rows.sql must return %d columns' % (len(COLS) + 1)
+    owners, at = [], {}
+    def oi(name):
+        name = (name or '').strip()
+        if not name or name == 'None': return -1
+        if name not in at: at[name] = len(owners); owners.append(name)
+        return at[name]
+    rows = [[str(r[0])] + [int(v or 0) for v in r[1:len(COLS)]] + [oi(r[len(COLS)])] for r in raw]
+    return {'v': 2, 'asOf': str(cut)[:19], 'day': str(dt)[:10], 'bwC': int(bw_c), 'bwP': int(bw_p), 'cols': FILE_COLS, 'owners': owners, 'rows': rows, 'source': 'fact.deliveries_live', 'builtAt': datetime.datetime.utcnow().strftime('%Y-%m-%d %H:%M:%S') + ' UTC'}
 
 def write_atomic(path, live):
     path = pathlib.Path(path); path.parent.mkdir(parents=True, exist_ok=True)
