@@ -5,6 +5,8 @@
 --   pc_t created today and already picked up,
 --   c_y created yesterday, c_yy the day before, p_y picked up yesterday, p_yy the day before, pc_y created yesterday and picked up since.
 -- "Picked up on a day" = pickup_date (parcels picked up that day, whatever day they were created).
+-- owner: today's account manager of the business (public.businesses.account_manager_name, empty / 'None' = no owner), read on every refresh,
+--   so the AM, team leader and head views follow ownership changes and new merchants within a minute (docs/LIVE.md).
 with m as (select max(created_date) as dt, greatest(max(created_at), max(pickup_at)) as cut from fact.deliveries_live where is_deleted = false),
 cd as (select created_date as d, count(*) as c from fact.deliveries_live where is_deleted = false and created_date >= dateadd(day, -28, (select dt from m)) group by 1),
 pd as (select pickup_date as d, count(*) as c from fact.deliveries_live where is_deleted = false and pickup_date >= dateadd(day, -28, (select dt from m)) group by 1),
@@ -34,7 +36,9 @@ cur as (
   from fact.deliveries_live f join m on 1 = 1
   where f.is_deleted = false and (f.created_date >= dateadd(day, -2, m.dt) or f.pickup_date >= dateadd(day, -2, m.dt))
   group by 1
-)
-select cur.business_id, cur.c_t, cur.c_ys, coalesce(bc.c_b, 0) as c_b, cur.p_t, cur.p_ys, coalesce(bp.p_b, 0) as p_b, cur.pc_t, cur.c_y, cur.c_yy, cur.p_y, cur.p_yy, cur.pc_y
+),
+own as (select business_id, nullif(nullif(trim(account_manager_name), ''), 'None') as owner from public.businesses)
+select cur.business_id, cur.c_t, cur.c_ys, coalesce(bc.c_b, 0) as c_b, cur.p_t, cur.p_ys, coalesce(bp.p_b, 0) as p_b, cur.pc_t, cur.c_y, cur.c_yy, cur.p_y, cur.p_yy, cur.pc_y, own.owner
 from cur left join bc on bc.business_id = cur.business_id left join bp on bp.business_id = cur.business_id
+  left join own on own.business_id = cur.business_id
 order by cur.business_id;
