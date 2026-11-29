@@ -1,7 +1,8 @@
 // ============================================================================
 // Live section (top of every view, above the targets): parcels created and picked up today, from fact.deliveries_live.
 // The numbers come from live.json (built every minute by jobs/refresh_live.py from sql/live_rows.sql). The file holds one row per business,
-// so each view adds up only the merchants of its own portfolio. docs/LIVE.md explains the feed.
+// so each view adds up only the merchants of its own portfolio, except the VP view: it adds up EVERY business in the file, with no condition
+// (any segment, any or no AM, any account type). docs/LIVE.md explains the feed.
 //   window.PORTAL_CONFIG.liveUrl : where to read it (default "/live.json")
 //   window.PORTAL_CONFIG.live    : a snapshot inside the page (used by the offline file, and as a fallback when the feed cannot be read)
 // ============================================================================
@@ -48,14 +49,16 @@ function liveAgeMin(asOf) {
   } catch (e) { return null; }
 }
 const liveAgeText = (min) => (min == null ? "" : min < 60 ? min + " min ago" : min < 1440 ? Math.floor(min / 60) + " h ago" : Math.floor(min / 1440) + " d ago");
-// which merchants a view adds up: the roster merchants of the AM / team / head / VP, or the new + last-month merchants of a sales rep
+// which merchants a view adds up: the roster merchants of the AM / team / head, or the new + last-month merchants of a sales rep.
+// The VP adds up every business of the live file (LiveSection passes all its rows), so the VP total equals the warehouse total.
 function liveScopeIds(kind, ent) {
+  if (kind === "vp") return null;
   if (kind === "sales") return new Set((ent.newList || []).concat(ent.reactList || [], (ent.cohortList || []).filter((x) => !(x[3] > 0))).map((x) => x[0]));   // the sales view's merchants: new, reactivations, churned
   return new Set(leadScope(kind, ent).rows.map((r) => r.id));
 }
 const LIVE_NAME = (() => {
   const m = new Map();
-  LEAD_ROWS.forEach((r) => m.set(r.id, { name: r.name, seg: r.seg, am: r.amName }));
+  LEAD_ROWS.concat(LEAD_EXTRA_ROWS, SALES_EXTRA_ROWS).forEach((r) => { if (!m.has(r.id)) m.set(r.id, { name: r.name, seg: r.seg, am: r.amName }); });
   ORG.sales.forEach((x) => (x.newList || []).concat(x.cohortList || [], x.reactList || []).forEach((l) => { if (!m.has(l[0])) m.set(l[0], { name: l[1], seg: null, am: null }); }));
   return m;
 })();
@@ -112,7 +115,7 @@ function LiveSection({ kind, ent }) {
   const [open, setOpen] = useState(null);   // "created" | "picked"
   const ids = useMemo(() => liveScopeIds(kind, ent), [kind, ent]);
   const live = L.data;
-  const S = useMemo(() => (live ? liveSum(L.idx, ids) : null), [live, ids]);
+  const S = useMemo(() => (live ? liveSum(L.idx, ids || Array.from(L.idx.keys())) : null), [live, ids]);   // VP (ids null): every business of the file
   const card = { ...UI.card, padding: "16px 18px" };
   if (!live || !S) {
     return (
@@ -188,7 +191,7 @@ function LiveSection({ kind, ent }) {
         {open && <LiveMerchants key={open + day} title={(open === "created" ? "Created " : "Picked up ") + when + " by merchant"} by={S.by} col={col(open)} ci={ci} />}
       </div>
       <div style={{ fontSize: 11.5, color: COLORS.textFaint, marginTop: 8, lineHeight: 1.5 }}>
-        {kind === "sales" ? "Merchants of this sales rep in the sales month (new, reactivations and churned from last sales month's new)." : "Merchants in this portfolio."} Source: fact.deliveries_live.{L.error && !L.snapshot ? " The last refresh failed (" + L.error + "); showing the last numbers read." : ""}{L.snapshot ? " This is a snapshot kept in the page; there is no live connection." : ""}
+        {kind === "sales" ? "Merchants of this sales rep in the sales month (new, reactivations and churned from last sales month's new)." : kind === "vp" ? "Every business in the live table: all segments, with or without an AM, every account type." : "Merchants in this portfolio."} Source: fact.deliveries_live.{L.error && !L.snapshot ? " The last refresh failed (" + L.error + "); showing the last numbers read." : ""}{L.snapshot ? " This is a snapshot kept in the page; there is no live connection." : ""}
       </div>
     </div>
   );

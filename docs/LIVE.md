@@ -13,7 +13,7 @@ The first block of every view (VP, heads, team leaders, AMs, sales), above the P
 | Yesterday button | The same card for the full day yesterday, compared with the day before. |
 | Created / Picked up by merchant | List of merchants with Business ID, merchant, segment, account manager and counts. |
 
-Each view adds up only its own merchants: the AM's portfolio, the team leader's AMs, the head's teams, the whole roster for the VP. A sales rep sees the rep's new merchants of this month and last month. Merchants not in a portfolio are not counted.
+The **VP view adds up every business in the live file, with no condition**: any segment, with or without an AM, any account type (internal accounts too). So the VP's Created / Picked up equal the warehouse totals (`fact.deliveries_live`, not deleted). The other views add up only their own merchants: the AM's portfolio, the team leader's AMs, the head's teams. A sales rep sees the rep's merchants of the sales month (new, reactivations, churned from last sales month's new). Merchants in no portfolio count only in the VP view.
 
 ## Rules in the SQL
 - Deleted parcels (`is_deleted`) are left out.
