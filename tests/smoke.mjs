@@ -361,7 +361,7 @@ const liveCheck = (tag, ids) => {
 {
   const h2 = Array.from(document.querySelectorAll('h2')).map((x) => x.textContent.trim());
   check('VP: the Live section comes first, before Pickups, ASP and Retention', h2[0] === 'Live' && h2.indexOf('Live') < h2.indexOf('Pickups'), h2.slice(0, 4).join('|'));
-  const vpIds = scopeIds(Object.keys(PAYLOAD.data.ams), PAYLOAD.org.sales, true);   // the VP also counts Box / no-segment merchants and every sales merchant
+  const vpIds = LV.rows.map((r) => r[0]);   // the VP counts EVERY business of the live file, with no condition
   liveCheck('VP', vpIds);
   check('VP Live: the clock line names the newest row of the table', /Snapshot · Today 23:50/.test(document.querySelector('[data-testid="live-clock"]').textContent) || /Live · Today 23:50/.test(document.querySelector('[data-testid="live-clock"]').textContent), document.querySelector('[data-testid="live-clock"]').textContent);
   click(btn('Yesterday')); await sleep(80);
