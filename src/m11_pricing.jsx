@@ -59,10 +59,32 @@ function prcLoadStore(wantMargin) {
   const load = (full) => (full ? prcFetchPack("pricingFullB64", "pricingFullUrl", "/pricing_store_full.b64") : prcFetchPack("pricingB64", "pricingUrl", PRC_STORE_URL))
     .then((b64) => mpInflate(b64.trim())).then((txt) => JSON.parse(txt));
   const p = (wantMargin ? load(true).catch(() => load(false)) : load(false))
-    .then((st) => { PRC_CACHE[kind] = { store: st }; return st; })
+    .then((st) => { prcApplyLocalCosts(st); PRC_CACHE[kind] = { store: st }; return st; })
     .catch((e) => { PRC_CACHE[kind] = null; throw e; });
   PRC_CACHE[kind] = { promise: p };
   return p;
+}
+
+// Cost assumptions edited by the VP in the simulator's Cost assumptions tab. There is no server to share them yet, so they are
+// kept in this browser only (localStorage) and applied on top of the pack's own overrides, on every tab of the portal in this browser.
+// Only the pack with cost data uses them (a revenue-and-ASP-only pack has no cost to change).
+const PRC_LOCAL_COSTS_KEY = "tt_pricing_cost_overrides_v1";
+function prcLocalCosts() { try { const o = JSON.parse(window.localStorage.getItem(PRC_LOCAL_COSTS_KEY) || "null"); return o && typeof o === "object" ? o : null; } catch (e) { return null; } }
+function prcApplyLocalCosts(store) {
+  if (!store || store.margin === false) return store;
+  if (!store.packOverrides) store.packOverrides = store.cost_overrides || {};
+  const pk = store.packOverrides, lo = prcLocalCosts() || {};
+  const merged = { ...pk, ...lo, mm: { ...(pk.mm || {}), ...(lo.mm || {}) } };
+  delete merged.saved;
+  store.cost_overrides = merged;
+  return store;
+}
+// o = the browser's overrides ({field: value, mm: {governorate: value}}); null clears them. Returns false when the browser cannot store them.
+function prcSaveLocalCosts(store, o) {
+  let ok = true;
+  try { if (o) window.localStorage.setItem(PRC_LOCAL_COSTS_KEY, JSON.stringify(o)); else window.localStorage.removeItem(PRC_LOCAL_COSTS_KEY); } catch (e) { ok = false; }
+  prcApplyLocalCosts(store);
+  return ok;
 }
 
 // Does this merchant have pricing data at all? Used to show or hide the button.
@@ -90,11 +112,11 @@ function prcPlanList(store, curPlan) {
 function prcDelta(a, b) { return b == null || a == null ? null : b - a; }
 function prcPctChange(a, b) { return !a || b == null ? null : (b - a) / Math.abs(a); }
 
-function PrcGm2Badge({ res }) {
+function PrcGm2Badge({ res, C }) {   // C: cost settings, for the GM2 variance tolerance (editable on the Cost assumptions tab)
   if (!res || res.gm2pct == null) return null;
   const band = PRC_ENG.gm2Range(res.orders);
   const variance = res.gm2pct - band[2];
-  const tol = PRC_ENG.tolOf(variance, { tolG: -0.01, tolY: -0.04 });
+  const tol = PRC_ENG.tolOf(variance, C && C.tolG != null ? C : { tolG: -0.01, tolY: -0.04 });
   const col = tol === "g" ? COLORS.teal : tol === "y" ? COLORS.amber : COLORS.coral;
   const bg = tol === "g" ? COLORS.tealDim : tol === "y" ? COLORS.amberDim : COLORS.coralDim;
   return (

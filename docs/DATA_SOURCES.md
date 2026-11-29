@@ -77,6 +77,23 @@ account manager from reading it. Two things make it real, and both are needed:
 Until then, either serve the `--no-cost` pack to everyone (nobody sees GM2 in the portal), or accept that the full
 pack is readable by anyone who can open the page. The second is only safe once access is restricted.
 
+## Simulator features ported on 2026-11-29 (to match the Merchant Pricing Simulator)
+- **New merchant**: industry (Merchant profile), size mix, **peer reference** (the 5 most used plans of main accounts with similar
+  monthly orders, all industries) and **selected peer KPIs** (DSR, allow to open, flexship, insurance, next day COD against peers,
+  filtered by peer industry). Peers' GM2 %, this merchant's GM2 % per plan, losing plans and recommended plans are shown to margin
+  viewers only (VP and heads); team leaders see the plans, shares and Cairo rates.
+- **Existing merchants**: Settings (keep the merchant's current RTO discount, keep its current promo discount; compensation per order
+  as the selected month or the 3-month average, margin viewers only); merchant data adds segment, industry and the price plans used.
+- **How it's calculated** tab (cost, GM2 and profit rules only for margin viewers) and **Export PDF** (the browser's print dialog,
+  "Save as PDF").
+- **Cost assumptions** (VP): every value can be changed. There is no server to share the changes, so they are kept in the VP's browser
+  (`localStorage`, key `tt_pricing_cost_overrides_v1`) and apply to every tab in that browser. "Reset to defaults" clears them. Sharing
+  them with every user needs a small API, like the artifact's shared database.
+- Data: `scripts/build_pricing.py` now also keeps `seg` (segment), `ind` (from `data/industry.json`: industries per account) and `peers`
+  (from `data/peers.json`: aggregates by volume group, industry and plan, last 3 months). In the no-cost pack, the peers' file cost,
+  middle-mile cost and compensation are set to 0, so the peers' GM2 cannot be computed from it.
+- Not ported: the artifact's "Refresh pricing" button. It needs a server; the rate card is refreshed with `scripts/refresh_pricing.py`.
+
 ## Known limits, carried over from the simulator
 - Drop-off zone fees stay as billed on any plan; in reality they depend on the plan, so moving a Cairo-outskirts
   merchant is slightly off.

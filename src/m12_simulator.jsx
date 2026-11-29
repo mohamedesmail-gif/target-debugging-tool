@@ -1,6 +1,8 @@
 // ============================================================================
 // PRICING SIMULATOR (full screen)
-// Existing merchants: plan change, RTO colour discount, promo engine. New merchant: a price plan on an order mix.
+// Existing merchants: plan change, RTO colour discount, promo engine, settings (keep the merchant's own discounts, compensation basis).
+// New merchant: a price plan on an order and size mix, industry, peer reference and selected peer KPIs.
+// Also: How it's calculated, Export PDF (the browser's print to PDF), and Cost assumptions (VP; edits kept in that browser).
 // Ported from the Merchant Pricing Simulator. The engine is src/pricing_engine.js (PRC_ENG).
 //
 // WHO SEES WHAT (decided from the signed-in viewer, see prcCanUse / prcCanSeeMargin / prcCanSeeCostTab in m11_pricing.jsx)
@@ -151,7 +153,7 @@ function simExisting(store, ids, month, o, compMode) {
   const colour = () => { const c = {}; SIM_COLOURS.forEach(([k]) => { c[k] = (+o.colour[k] || 0) / 100; }); return c; };
   const run = (plan, k, col, list) => simSum((list || parts).map((p) => {
     const po = simPlanOf(store, p), pl = plan || po.plan; if (!pl) return null;
-    return PRC_ENG.simulate(p.base, store.pricing, { plan: pl, curPlan: po.plan, k, keepRto: true, keepPromo: true, colour: col || null }, C);
+    return PRC_ENG.simulate(p.base, store.pricing, { plan: pl, curPlan: po.plan, k, keepRto: o.keepRto !== false, keepPromo: o.keepPromo !== false, colour: col || null }, C);
   }).filter(Boolean));
   parts.forEach((p) => { const po = simPlanOf(store, p); if (po.fallback) notes.push((store.name[p.id] || p.id) + ": the current plan " + (po.wanted || "(none)") + " is not in the pricing sheet, so the plan with most orders this month (" + (po.plan || "none") + ") is used."); });
   const act = simSum(parts.map((p) => PRC_ENG.actual(p.base, C)));
@@ -318,9 +320,9 @@ function SimPnl({ cols }) {
     </SimCard>
   );
 }
-function SimBench({ res }) {
+function SimBench({ res, C }) {
   if (!res || res.gm2pct == null) return null;
-  return <div style={{ marginTop: 10 }}><PrcGm2Badge res={res} /></div>;
+  return <div style={{ marginTop: 10 }}><PrcGm2Badge res={res} C={C} /></div>;
 }
 
 // ---- merchant search, limited to what the viewer may open ----
@@ -361,7 +363,7 @@ function SimSearch({ store, viewer, value, onPick }) {
 }
 
 // ---------------------------------------------------------------- existing merchants
-function SimExistingTab({ store, viewer, canMargin, initialId }) {
+function SimExistingTab({ store, viewer, canMargin, initialId, costVer }) {
   const [id, setId] = useState(initialId && prcHas(store, initialId) && simAllowed(viewer, store, initialId) ? String(initialId) : "");
   const [month, setMonth] = useState(store.months[0]);
   const [scope, setScope] = useState("id");
@@ -371,6 +373,8 @@ function SimExistingTab({ store, viewer, canMargin, initialId }) {
   const [colour, setColour] = useState({ R: 0, Y: 0, G: 0, N: 0 });
   const [P, setP] = useState({ type: "ship", sub: "all", zones: { 1: true, 2: true, 3: true, 4: true, 5: true, 6: true, 7: true }, dtype: "pct", val: 100, target: 0, max: 0, inc: "mix" });
   const setPf = (k, v) => setP((p) => ({ ...p, [k]: v }));
+  const [keep, setKeep] = useState({ rto: true, promo: true });   // Settings: keep the merchant's own RTO and promo discounts
+  const [compMode, setCompMode] = useState("month");             // Settings: compensation per order, selected month or 3-month average
   const ids = useMemo(() => {
     if (!id) return [];
     if (scope !== "main") return [id];
@@ -379,7 +383,7 @@ function SimExistingTab({ store, viewer, canMargin, initialId }) {
     if (all.indexOf(id) < 0) all.push(id);
     return all;
   }, [id, scope, store]);
-  const sim = useMemo(() => (id ? simExisting(store, ids, month, { types, newPlan, colour, P }, "month") : null), [store, ids, month, types, newPlan, colour, P, id]);
+  const sim = useMemo(() => (id ? simExisting(store, ids, month, { types, newPlan, colour, P, keepRto: keep.rto, keepPromo: keep.promo }, compMode) : null), [store, ids, month, types, newPlan, colour, P, id, keep, compMode, costVer]);
   const typeLabel = [types.plan && "Price plan change", types.rto && "RTO colour discount", types.promo && "Promo engine discount"].filter(Boolean).join(", ") || "None selected";
   const margin = canMargin && store.margin !== false;
   const curPlan = id ? store.plan[id] : null;
@@ -409,14 +413,17 @@ function SimExistingTab({ store, viewer, canMargin, initialId }) {
             <span><b>{store.name[id] || id}</b></span><span>ID <b style={{ fontFamily: MP_MONO }}>{id}</b></span>
             <span><b style={{ fontFamily: MP_MONO }}>{fmt(sim.base.A.orders, 0)}</b> orders in {month}</span>
             <span>Delivered <b style={{ fontFamily: MP_MONO }}>{pct(sim.base.A.orders ? 1 - sim.base.A.rto_orders / sim.base.A.orders : 0, 1)}</b></span>
+            <span>Segment <b>{(store.seg || {})[scope === "main" ? (store.main[id] || id) : id] || (store.seg || {})[id] || "Not set"}</b></span>
+            <span>Industry <b>{simIndOf(store, scope === "main" ? (store.main[id] || id) : id)}</b></span>
             <span>Current plan <b>{curPlan || "—"}</b></span><span>Owner <b>{simOwnerLabel(store, id)}</b></span>
+            <span>Price plans used this month: <b>{Object.keys(sim.base.plans).sort((a, b) => sim.base.plans[b] - sim.base.plans[a]).map((k) => k + " (" + fmt(sim.base.plans[k], 0) + " · " + pct(totalO ? sim.base.plans[k] / totalO : 0, 0) + ")").join(", ") || "—"}</b></span>
           </div>
           {scope === "main" && (
             <div style={{ overflowX: "auto", marginTop: 10 }}>
               <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12.5 }}>
-                <thead><tr style={{ color: COLORS.textFaint, fontSize: 11 }}><th style={{ textAlign: "left", padding: "4px 8px" }}>Account</th><th style={{ textAlign: "right", padding: "4px 8px" }}>Orders</th><th style={{ textAlign: "right", padding: "4px 8px" }}>Share</th><th style={{ textAlign: "left", padding: "4px 8px" }}>Current price plan</th></tr></thead>
+                <thead><tr style={{ color: COLORS.textFaint, fontSize: 11 }}><th style={{ textAlign: "left", padding: "4px 8px" }}>Account</th><th style={{ textAlign: "left", padding: "4px 8px" }}>Segment</th><th style={{ textAlign: "right", padding: "4px 8px" }}>Orders</th><th style={{ textAlign: "right", padding: "4px 8px" }}>Share</th><th style={{ textAlign: "left", padding: "4px 8px" }}>Current price plan</th></tr></thead>
                 <tbody>{sim.parts.map((p) => (
-                  <tr key={p.id} style={{ borderTop: `1px solid ${COLORS.panelBorder}` }}><td style={{ padding: "5px 8px" }}>{store.name[p.id] || p.id} <span style={{ color: COLORS.textFaint, fontFamily: MP_MONO }}>{p.id}</span></td>
+                  <tr key={p.id} style={{ borderTop: `1px solid ${COLORS.panelBorder}` }}><td style={{ padding: "5px 8px" }}>{store.name[p.id] || p.id} <span style={{ color: COLORS.textFaint, fontFamily: MP_MONO }}>{p.id}</span></td><td style={{ padding: "5px 8px" }}>{(store.seg || {})[p.id] || "Not set"}</td>
                     <td style={{ padding: "5px 8px", textAlign: "right", fontFamily: MP_MONO }}>{fmt(p.base.A.orders, 0)}</td><td style={{ padding: "5px 8px", textAlign: "right", fontFamily: MP_MONO }}>{pct(totalO ? p.base.A.orders / totalO : 0, 1)}</td>
                     <td style={{ padding: "5px 8px" }}>{store.plan[p.id] || "—"}</td></tr>
                 ))}</tbody>
@@ -431,7 +438,7 @@ function SimExistingTab({ store, viewer, canMargin, initialId }) {
             ? <div style={{ fontSize: 12.5, color: COLORS.textMuted, marginTop: 6 }}>Promo on <b>{what}</b>. Cost: <b style={{ fontFamily: MP_MONO }}>EGP {fmt(pd.total, 0)}</b> = {fmt(pd.n, 0)} orders × EGP {fmt(pd.perDisc, 2)} off per order. {fmt(pool.orders, 0)} orders qualify at the target volume.{pd.capped ? " The fixed discount is capped at the average fee per order." : ""}</div>
             : <div style={{ fontSize: 12.5, color: COLORS.textMuted, marginTop: 6 }}>No orders qualify for this promo, so it costs nothing.</div>)}
         </SimCard>
-        <SimSummary cols={cols} canMargin={margin} bench={margin ? <SimBench res={cols[cols.length - 1].r} /> : null} />
+        <SimSummary cols={cols} canMargin={margin} bench={margin ? <SimBench res={cols[cols.length - 1].r} C={sim.C} /> : null} />
         {cur && finName && steps.length > 0 && <SimSteps steps={steps} canMargin={margin} cur={cur} fin={fin} />}
         <SimRateCard store={store} plans={planCols} pz={pz} />
         {cur && finName && <PrcAspBridge cur={cur} fin={fin} finName={finName} />}
@@ -504,6 +511,12 @@ function SimExistingTab({ store, viewer, canMargin, initialId }) {
             </table>
             {types.rto && <div style={{ fontSize: 11.5, color: COLORS.textFaint, marginTop: 6 }}>The % you enter is taken off the return shipping fee of returns to customers of that colour, on the plan being simulated.</div>}
           </SimCard>
+          <SimCard title="Settings">
+            <label style={{ display: "flex", gap: 8, fontSize: 13, padding: "3px 0", cursor: "pointer" }}><input data-testid="sim-keep-rto" type="checkbox" checked={keep.rto} onChange={(e) => setKeep({ ...keep, rto: e.target.checked })} /> Keep the merchant's current RTO discount</label>
+            <label style={{ display: "flex", gap: 8, fontSize: 13, padding: "3px 0", cursor: "pointer" }}><input data-testid="sim-keep-promo" type="checkbox" checked={keep.promo} onChange={(e) => setKeep({ ...keep, promo: e.target.checked })} /> Keep the merchant's current promo discount</label>
+            <div style={{ fontSize: 11.5, color: COLORS.textFaint, marginTop: 4 }}>RTO discount: each discounted order keeps its discount as a % of its actual shipping fee, applied to its price on the plan. Promo discount: kept at the same % of shipping and add-on revenue as in the actual month.</div>
+            {margin && <div style={{ marginTop: 10 }}><SimField label="Compensation per order"><SimSeg label="Compensation per order" value={compMode} onChange={setCompMode} options={[["month", "Selected month"], ["3m", "3-month average"]]} /></SimField></div>}
+          </SimCard>
         </div>
         <div style={{ flex: "1 1 460px", minWidth: 0 }}>{right}</div>
       </div>
@@ -511,21 +524,160 @@ function SimExistingTab({ store, viewer, canMargin, initialId }) {
   );
 }
 
+// ---------------------------------------------------------------- industry and peers (New merchant tab)
+// Industry of an account (or main account): store.ind from data/industry.json, tags joined with commas.
+function simIndOf(store, id) {
+  const I = store.ind;
+  if (!I) return "Not available";
+  const c = I.acc[id];
+  return c == null ? "Not set" : I.combos[c].map((t) => I.tags[t]).join(", ");
+}
+// Peers: main accounts grouped by monthly orders (all their accounts added up), last 3 months, from data/peers.json (store.peers).
+// A group is widened with its neighbours until it has at least SIM_PEER_MIN main accounts.
+const SIM_PEER_MIN = 5, SIM_NVP = 13;   // per plan: orders, rto, revenue, file cost, mm cost, cod amount, comp, ato flagged, flexship paid, insurance, next day, ato charged, main accounts
+// inds: industries picked (tag names); empty = all industries. With industries picked, a main account counts when any of its industries
+// is picked, and main accounts with no industry are left out.
+function simIndMatch(store, ci, inds) {
+  if (!inds || !inds.length) return true;
+  const I = store.ind;
+  if (ci === "x" || !I || !I.combos[+ci]) return false;
+  return I.combos[+ci].some((t) => inds.indexOf(I.tags[t]) >= 0);
+}
+function simPeerBand(store, b, inds) {
+  const g = store.peers.data[b], r = { mains: 0, O: 0, plans: {} };
+  if (!g) return r;
+  for (const ci in g) {
+    if (!simIndMatch(store, ci, inds)) continue;
+    const x = g[ci]; r.mains += x.mains; r.O += x.O;
+    for (const pl in x.plans) { const a = r.plans[pl] = r.plans[pl] || new Array(SIM_NVP).fill(0); for (let k = 0; k < SIM_NVP; k++) a[k] += x.plans[pl][k]; }
+  }
+  return r;
+}
+function simPeerSel(store, O, inds) {
+  const B = store.peers.bands; let bi = 0; for (let i = 0; i < B.length; i++) if (O >= B[i][0]) bi = i;
+  const BAND = {}, band = (b) => (BAND[b] = BAND[b] || simPeerBand(store, b, inds));
+  let lo = bi, hi = bi, up = true;
+  const cnt = () => { let n = 0; for (let j = lo; j <= hi; j++) n += band(j).mains; return n; };
+  let allN = 0; for (let j = 0; j < B.length; j++) allN += band(j).mains;
+  const need = Math.min(SIM_PEER_MIN, allN);
+  while (cnt() < need && (lo > 0 || hi < B.length - 1)) { if ((up && hi < B.length - 1) || lo === 0) hi++; else lo--; up = !up; }
+  const plans = {}, T = new Array(SIM_NVP).fill(0); let mains = 0, tot = 0;
+  for (let b = lo; b <= hi; b++) {
+    const g = band(b); mains += g.mains; tot += g.O;
+    for (const pl in g.plans) { const a = plans[pl] = plans[pl] || new Array(SIM_NVP).fill(0); for (let k = 0; k < SIM_NVP; k++) { a[k] += g.plans[pl][k]; T[k] += g.plans[pl][k]; } }
+  }
+  return { bi, lo, hi, allN, mains, tot, plans, T, range: fmt(B[lo][0], 0) + "–" + fmt(B[hi][1], 0), own: fmt(B[bi][0], 0) + "–" + fmt(B[bi][1], 0) };
+}
+// peers' GM2 % on a plan: their actual revenue minus cost; file costs and middle mile as recorded, the rest from the cost assumptions
+function simPeerGm(v, C) {
+  const O = v[0], R = v[1], rev = v[2];
+  const cost = v[3] + v[4] + C.lmVar * (O - R) + C.hub * O + C.comm * O + C.reverse * R + C.codPct * v[5] + v[6];
+  return rev ? (rev - cost) / rev : null;
+}
+const SIM_TH = { padding: "6px 8px", fontSize: 11, color: COLORS.textFaint, fontWeight: 600, textAlign: "right", whiteSpace: "nowrap" };
+const SIM_TD = { padding: "6px 8px", textAlign: "right", fontFamily: MP_MONO, fontSize: 12.5, whiteSpace: "nowrap" };
+// Peer reference: the 5 most used plans of merchants with similar volume (all industries). Margin viewers also see the peers' GM2 %,
+// this merchant's GM2 % on each plan, losing plans and the recommended plans. A plan name is a button that uses that plan.
+function SimPeerCard({ store, q, mixOk, margin, C, onPlan }) {
+  const title = "Peer reference (merchants with similar volume)";
+  if (!store.peers) return <SimCard title={title}><div style={{ fontSize: 12.5, color: COLORS.textMuted }}>Peer data is not in this pricing pack. Rebuild it with scripts/build_pricing.py from a simulator export that has data/peers.json.</div></SimCard>;
+  const P0 = simPeerSel(store, q.orders, []), { plans, mains, tot, lo, hi, bi } = P0, PR = store.pricing;
+  const info = Object.keys(plans).sort((a, b) => plans[b][0] - plans[a][0]).slice(0, 5).map((pl) => {
+    const v = plans[pl], ok = !!PR.plans[pl], g = margin ? simPeerGm(v, C) : null;
+    let mine = null;
+    if (margin && ok && mixOk) { const r = PRC_ENG.acquisition({ ...q, plan: pl }, PR, C, store.net || {}); mine = r ? r.gm2pct : null; }
+    return { pl, v, g, ok, mine, send: ok ? PRC_ENG.price(PR, pl, "S", 1, 1, "N") : -1 };
+  }).sort((a, b) => b.send - a.send);
+  const rec = margin ? info.filter((x) => x.ok && x.mine != null && x.mine > 0 && !(x.g != null && x.g < 0)).sort((a, b) => b.mine - a.mine).slice(0, 2) : [];
+  const losing = info.filter((x) => x.g != null && x.g < 0).map((x) => x.pl);
+  const link = (pl, ok) => (ok ? <button data-testid="sim-peer-plan" onClick={() => onPlan(pl)} title="Use this plan" style={{ background: "none", border: "none", padding: 0, color: COLORS.navy, fontWeight: 600, textDecoration: "underline", cursor: "pointer", fontSize: 12.5 }}>{pl}</button> : <span>{pl}</span>);
+  return (
+    <SimCard title={title} note={"Peers: " + fmt(mains, 0) + " main account" + (mains === 1 ? "" : "s") + " with " + P0.range + " orders a month, all industries, " + store.peers.months.slice().sort()[0] + " to " + store.peers.months.slice().sort().slice(-1)[0] + "."}>
+      {(lo !== bi || hi !== bi) && <div style={{ fontSize: 12, color: COLORS.textMuted, marginBottom: 8 }}>Fewer than {SIM_PEER_MIN} main accounts had {P0.own} orders a month, so the range was widened.</div>}
+      {margin && (
+        <div style={{ fontSize: 13, marginBottom: 8 }}>
+          {rec.length ? <span>Recommended plan{rec.length > 1 ? "s" : ""}: {rec.map((x, i) => <span key={x.pl}>{i ? " and " : ""}{link(x.pl, true)}</span>)}</span>
+            : <span style={{ color: COLORS.textMuted }}>{mixOk ? "No plan below is recommended for this merchant." : "Fix the mix to see recommended plans."}</span>}
+          <span style={{ color: COLORS.textFaint, fontSize: 12 }}> · click a plan name to use it</span>
+        </div>
+      )}
+      <div style={{ overflowX: "auto" }}>
+        <table style={{ width: "100%", borderCollapse: "collapse" }}>
+          <thead><tr><th style={{ ...SIM_TH, textAlign: "left" }}>Most used price plans</th><th style={SIM_TH}>Share of peer orders</th><th style={SIM_TH}>Main accounts</th><th style={SIM_TH}>Cairo send (EGP)</th><th style={SIM_TH}>Cairo RTO (EGP)</th>{margin && <th style={SIM_TH}>Peers' GM2 %</th>}{margin && <th style={SIM_TH}>GM2 % for this merchant</th>}</tr></thead>
+          <tbody>{info.map((x) => (
+            <tr key={x.pl} style={{ borderTop: `1px solid ${COLORS.panelBorder}` }}>
+              <td style={{ padding: "6px 8px", fontSize: 12.5 }}>{link(x.pl, x.ok)}{x.g != null && x.g < 0 && <span style={{ marginLeft: 6, fontSize: 11, color: COLORS.coral, fontWeight: 600 }}>Losing plan</span>}</td>
+              <td style={SIM_TD}>{pct(tot ? x.v[0] / tot : 0, 0)}</td><td style={SIM_TD}>{fmt(x.v[12], 0)}</td>
+              <td style={SIM_TD}>{x.ok ? fmt(PRC_ENG.price(PR, x.pl, "S", 1, 1, "N"), 0) : "–"}</td><td style={SIM_TD}>{x.ok ? fmt(PRC_ENG.price(PR, x.pl, "R", 1, 1, "N"), 0) : "–"}</td>
+              {margin && <td style={{ ...SIM_TD, color: x.g != null && x.g < 0 ? COLORS.coral : undefined }}>{x.g == null ? "–" : pct(x.g, 0)}</td>}
+              {margin && <td style={{ ...SIM_TD, color: x.mine != null && x.mine < 0 ? COLORS.coral : undefined }}>{x.mine == null ? "–" : pct(x.mine, 0)}</td>}
+            </tr>
+          ))}</tbody>
+        </table>
+      </div>
+      {losing.length > 0 && <div style={{ fontSize: 12, color: COLORS.coral, marginTop: 8 }}><b>{losing.join(", ")}</b> {losing.length > 1 ? "are losing plans" : "is a losing plan"} for these peers (negative GM2). Not recommended for new acquisitions.</div>}
+    </SimCard>
+  );
+}
+// Selected peer KPIs: main accounts of the same volume group and the picked industries, against this merchant's inputs.
+function SimPeerKpis({ store, q, name, inds, setInds }) {
+  const [open, setOpen] = useState(false);
+  if (!store.peers) return null;
+  const P1 = simPeerSel(store, q.orders, inds), v = P1.T, O = v[0];
+  const tags = store.ind ? store.ind.tags : [];
+  const label = !inds.length ? "All industries" : inds.length === 1 ? inds[0] : inds.length + " industries";
+  const peer = O ? [(O - v[1]) / O, v[7] / O, v[8] / O, v[9] / O, v[10] / O] : [null, null, null, null, null];
+  // this merchant: flexship is % of returns, shown as % of orders; next day COD counts only its cash on delivery part, like the peers
+  const me = [q.deliveredPct, q.atoPct, q.flexPct * (1 - q.deliveredPct), q.insPct, q.ndPct * q.codPct];
+  const kp = (x) => (x == null ? "–" : x > 0 && x < 0.005 ? "<1%" : pct(x, 0));
+  const pp = (a, b) => { if (a == null || b == null) return "–"; const d = Math.round((a - b) * 100); return (d > 0 ? "+" : d < 0 ? "−" : "") + fmt(Math.abs(d), 0) + " pp"; };
+  const heads = [["DSR %", "Delivered ÷ all orders"], ["Allow to open % (flagged)", "Flagged ÷ all orders"], ["Flexship %", "Paid flexship ÷ all orders"], ["Insurance %", "Insured ÷ all orders"], ["Next day COD %", "Next day COD ÷ all orders"]];
+  const row = (l, cells, b) => <tr style={{ borderTop: `1px solid ${COLORS.panelBorder}` }}><td style={{ padding: "6px 8px", fontSize: 12.5, fontWeight: b ? 600 : 400 }}>{l}</td>{cells.map((c, i) => <td key={i} style={SIM_TD}>{c}</td>)}</tr>;
+  return (
+    <SimCard title="Selected peer KPIs" note={"Peers: " + fmt(P1.mains, 0) + " main account" + (P1.mains === 1 ? "" : "s") + " with " + P1.range + " orders a month · " + label + "."}>
+      {tags.length > 0 && (
+        <div style={{ position: "relative", marginBottom: 10 }}>
+          <span style={{ ...UI.label, marginRight: 8 }}>Peer industry</span>
+          <button data-testid="sim-peer-ind" onClick={() => setOpen(!open)} style={{ ...SIM_IN, width: "auto", minWidth: 200, display: "inline-flex", alignItems: "center", cursor: "pointer" }}>{label}<ChevronDown size={14} strokeWidth={1.75} aria-hidden="true" style={{ marginLeft: "auto", paddingLeft: 6 }} /></button>
+          {open && (
+            <div style={{ position: "absolute", zIndex: 5, top: "100%", left: 0, marginTop: 2, background: COLORS.panel, border: `1px solid ${COLORS.panelBorder2}`, borderRadius: 8, padding: "6px 12px", boxShadow: "0 6px 18px rgba(0,0,0,0.12)", maxHeight: 260, overflowY: "auto", minWidth: 240 }}>
+              <label style={{ display: "flex", gap: 8, padding: "4px 0", fontSize: 13, fontWeight: 600 }}><input type="checkbox" checked={!inds.length} onChange={() => setInds([])} /> All industries</label>
+              {tags.map((t) => <label key={t} style={{ display: "flex", gap: 8, padding: "4px 0", fontSize: 13 }}><input type="checkbox" checked={inds.indexOf(t) >= 0} onChange={(e) => setInds(e.target.checked ? inds.concat([t]) : inds.filter((x) => x !== t))} /> {t}</label>)}
+            </div>
+          )}
+        </div>
+      )}
+      {!P1.mains ? <div style={{ fontSize: 12.5, color: COLORS.textMuted }}><b>No peers.</b> No main account in the picked industries. Pick more industries or All industries.</div> : (<>
+        {P1.allN < SIM_PEER_MIN
+          ? <div style={{ fontSize: 12, color: COLORS.amber, marginBottom: 8 }}>Only {fmt(P1.allN, 0)} main account{P1.allN === 1 ? "" : "s"} in the picked industries across all volumes{P1.lo !== P1.bi || P1.hi !== P1.bi ? ", so the range was widened to the nearest ones" : ""}. Treat these numbers with care.</div>
+          : (P1.lo !== P1.bi || P1.hi !== P1.bi) && <div style={{ fontSize: 12, color: COLORS.textMuted, marginBottom: 8 }}>Fewer than {SIM_PEER_MIN} main accounts had {P1.own} orders a month{inds.length ? " in the picked industries" : ""}, so the range was widened.</div>}
+        <div style={{ overflowX: "auto" }}>
+          <table style={{ width: "100%", borderCollapse: "collapse" }}>
+            <thead><tr><th style={SIM_TH} />{heads.map(([h, s]) => <th key={h} style={SIM_TH}>{h}<div style={{ fontWeight: 400 }}>{s}</div></th>)}</tr></thead>
+            <tbody>{row("Selected peers", peer.map(kp))}{row((name || "New merchant") + " (inputs)", me.map(kp), true)}{row("Variance vs peers", me.map((x, i) => pp(x, peer[i])))}</tbody>
+          </table>
+        </div>
+      </>)}
+    </SimCard>
+  );
+}
+
 // ---------------------------------------------------------------- new merchant
 const SIM_NEWMIX = { pick: [100, 0, 0, 0, 0, 0, 0], drop: [62, 12, 18, 8, 0, 0, 0], size: [100, 0, 0, 0, 0, 0] };
-function SimNewTab({ store, canMargin }) {
-  const [f, setF] = useState({ name: "", orders: 1000, del: 80, cod: 100, avgCod: 900, ato: 0, flex: 0, ins: 0, insRate: 1, nd: 0, pack: "0", stops: 20, plan: "" });
+function SimNewTab({ store, canMargin, costVer }) {
+  const [f, setF] = useState({ name: "", orders: 1000, del: 80, cod: 100, avgCod: 900, ato: 0, flex: 0, ins: 0, insRate: 1, nd: 0, pack: "0", stops: 20, plan: "", ind: "" });
   const [pick, setPick] = useState(SIM_NEWMIX.pick.slice(0, 6));
   const [drop, setDrop] = useState(SIM_NEWMIX.drop.slice(0, 6));
   const bi = PRC_ENG.SIZES.indexOf("B");
   const [size, setSize] = useState(SIM_NEWMIX.size.filter((_, i) => i !== bi));
+  const [inds, setInds] = useState([]);   // Selected peer KPIs: industries picked (picking the merchant's industry sets it)
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
   const rest = (a) => Math.round((100 - a.reduce((t, v) => t + v, 0)) * 100) / 100;
   const pickAll = pick.concat([rest(pick)]), dropAll = drop.concat([rest(drop)]);
   const sizeAll = size.slice(0, bi).concat([rest(size)], size.slice(bi));
-  const neg = pickAll.some((v) => v < 0) || dropAll.some((v) => v < 0) || sizeAll.some((v) => v < 0);
+  const negMix = pickAll.some((v) => v < 0) || dropAll.some((v) => v < 0), negSize = sizeAll.some((v) => v < 0), neg = negMix || negSize;
   const margin = canMargin && store.margin !== false;
-  const C = useMemo(() => PRC_ENG.costSettings(store, "month"), [store]);
+  const C = useMemo(() => PRC_ENG.costSettings(store, "month"), [store, costVer]);
   const valid = !!store.pricing.plans[f.plan];
   const q = { orders: +f.orders || 0, deliveredPct: Math.max(0, Math.min(1, (+f.del || 0) / 100)), pick: pickAll, drop: dropAll, size: sizeAll,
     atoPct: (+f.ato || 0) / 100, flexPct: (+f.flex || 0) / 100, codPct: (+f.cod || 0) / 100, insPct: (+f.ins || 0) / 100, insRate: (+f.insRate || 0) / 100, ndPct: (+f.nd || 0) / 100,
@@ -544,12 +696,15 @@ function SimNewTab({ store, canMargin }) {
   );
   const zn = [1, 2, 3, 4, 5, 6, 7].map((z) => PRC_ENG.ZONE_NAME[z]);
   const sn = PRC_ENG.SIZES.split("").map((z) => PRC_ENG.SIZE_NAME[z]);
-  const sizeInputs = sn.filter((_, i) => i !== bi);
+  const sizeOrder = sn.slice(0, bi).concat(sn.slice(bi + 1), [sn[bi]]);   // light bulky (calculated) last
+  const sizeArrAll = sizeAll.slice(0, bi).concat(sizeAll.slice(bi + 1), [sizeAll[bi]]);
+  const tags = store.ind ? store.ind.tags : [];
   return (
     <div style={{ display: "flex", flexWrap: "wrap", gap: 14, alignItems: "flex-start" }}>
       <div style={{ flex: "0 0 340px", maxWidth: "100%", display: "flex", flexDirection: "column", gap: 12 }}>
-        <SimCard title="New merchant">
+        <SimCard title="Merchant profile">
           <SimField label="Name (optional)"><input style={SIM_IN} value={f.name} onChange={(e) => set("name", e.target.value)} /></SimField>
+          {tags.length > 0 && <SimField label="Industry" hint="Also sets the peer industry of the Selected peer KPIs."><select data-testid="sim-new-ind" style={SIM_IN} value={f.ind} onChange={(e) => { set("ind", e.target.value); setInds(e.target.value ? [e.target.value] : []); }}><option value="">Not set</option>{tags.map((t) => <option key={t} value={t}>{t}</option>)}</select></SimField>}
           {num("orders", "Orders per month", 50)}{num("del", "Delivered % (DSR)")}{num("stops", "Pickup stops per month")}
           {num("cod", "Cash on delivery % of orders")}{num("avgCod", "Average cash on delivery (EGP)", 50)}
           {num("ato", "Allow to open % of orders (flagged)")}{num("flex", "Flexship paid % of returns")}{num("ins", "Insurance % of orders")}{num("insRate", "Insurance rate %", 0.1)}{num("nd", "Next day COD % of orders")}
@@ -558,22 +713,28 @@ function SimNewTab({ store, canMargin }) {
             <datalist id="sim-plans2">{prcPlanList(store, null).map((p) => <option key={p} value={p} />)}</datalist></SimField>
         </SimCard>
         <SimCard title="Order mix (%)">
-          {mixTable("Pickup", zn, pick, setPick, pickAll)}{mixTable("Drop-off", zn, drop, setDrop, dropAll)}{mixTable("Size", sn, size, setSize, sizeAll)}
-          <div style={{ fontSize: 11.5, color: COLORS.textFaint }}>The last zone and light bulky are calculated: 100% minus the others.</div>
+          {mixTable("Pickup", zn, pick, setPick, pickAll)}{mixTable("Drop-off", zn, drop, setDrop, dropAll)}
+          <div style={{ fontSize: 11.5, color: COLORS.textFaint, marginBottom: 10 }}>{zn[6]} is calculated: 100% minus the other zones, in each table.</div>
+          <h3 style={{ fontSize: 13.5, fontWeight: 600, margin: "4px 0 6px" }}>Size mix (%)</h3>
+          {mixTable("Size", sizeOrder, size, setSize, sizeArrAll)}
+          <div style={{ fontSize: 11.5, color: COLORS.textFaint }}>{sn[bi]} is calculated: 100% minus the other sizes.</div>
         </SimCard>
       </div>
       <div style={{ flex: "1 1 460px", minWidth: 0, display: "flex", flexDirection: "column", gap: 12 }}>
         <SimCard title="Merchant data">
           <div style={{ display: "flex", flexWrap: "wrap", gap: "4px 18px", fontSize: 13 }}>
             <span><b>{f.name || "New merchant"}</b></span><span><b style={{ fontFamily: MP_MONO }}>{fmt(q.orders, 0)}</b> orders per month</span>
-            <span>DSR <b style={{ fontFamily: MP_MONO }}>{pct(q.deliveredPct, 0)}</b></span><span>Plan <b>{valid ? f.plan : "not picked"}</b></span>
+            <span>DSR <b style={{ fontFamily: MP_MONO }}>{pct(q.deliveredPct, 0)}</b></span>{tags.length > 0 && <span>Industry <b>{f.ind || "Not set"}</b></span>}<span>Plan <b>{valid ? f.plan : "not picked"}</b></span>
           </div>
-          {neg && <div role="alert" style={{ fontSize: 12.5, color: COLORS.coral, marginTop: 8 }}>A mix has a negative value. Adjust the order mix so each one adds up to 100% without negative values.</div>}
+          {negMix && <div role="alert" style={{ fontSize: 12.5, color: COLORS.coral, marginTop: 8 }}>The order mix has a negative value. Adjust it so each table adds up to 100% without negative values.</div>}
+          {negSize && <div role="alert" style={{ fontSize: 12.5, color: COLORS.coral, marginTop: 8 }}>The size mix has a negative value. Adjust it so it adds up to 100% without negative values.</div>}
         </SimCard>
-        {!(q.orders > 0) && <SimCard><b>Enter orders per month</b></SimCard>}
-        {q.orders > 0 && !valid && !neg && <SimCard><b>Pick a price plan</b><div style={{ fontSize: 12.5, color: COLORS.textMuted, marginTop: 4 }}>Choose a plan on the left to see the results.</div></SimCard>}
+        {!(q.orders > 0) && <SimCard><b>Enter orders per month</b><div style={{ fontSize: 12.5, color: COLORS.textMuted, marginTop: 4 }}>The peer reference and the results appear once orders per month is above 0.</div></SimCard>}
+        {r && <SimSummary cols={[{ name: f.plan, r }]} canMargin={margin} bench={margin && r.gm2pct != null ? <SimBench res={r} C={C} /> : null} />}
+        {q.orders > 0 && <SimPeerCard store={store} q={q} mixOk={!neg} margin={margin} C={C} onPlan={(pl) => set("plan", pl)} />}
+        {q.orders > 0 && <SimPeerKpis store={store} q={q} name={f.name} inds={inds} setInds={setInds} />}
+        {q.orders > 0 && !valid && !neg && <SimCard><b>Pick a price plan</b><div style={{ fontSize: 12.5, color: COLORS.textMuted, marginTop: 4 }}>Choose a plan in the merchant profile, or click a plan in the peer reference above.</div></SimCard>}
         {r && (<>
-          <SimSummary cols={[{ name: f.plan, r }]} canMargin={margin} bench={margin && r.gm2pct != null ? <SimBench res={r} /> : null} />
           <SimRateCard store={store} plans={[{ label: "New", plan: f.plan }]} pz={pz} />
           <PrcPerOrder cur={r} fin={null} finName="" />
           {margin && r.cost && <SimPnl cols={[{ name: f.plan, r }]} />}
@@ -583,34 +744,174 @@ function SimNewTab({ store, canMargin }) {
   );
 }
 
-// ---------------------------------------------------------------- cost assumptions (VP only, read only)
-function SimCostTab({ store }) {
+// ---------------------------------------------------------------- cost assumptions (VP only)
+// The VP can change them. There is no server to share them yet, so changes are kept in the VP's browser (prcSaveLocalCosts in
+// m11_pricing.jsx) and apply to every tab of the portal in that browser. Defaults = the pack's values (profitability file, September 2026).
+const SIM_COST_FIELDS = [   // [key, label, unit, multiplier shown, section, source]
+  ["lmVar", "Last mile variable cost per delivered order", "EGP / delivered order", 1, "all", "September 2026 cost file: total last mile variable ÷ successful orders."],
+  ["hub", "Hub cost per order", "EGP / order", 1, "all", "September 2026 cost file."],
+  ["comm", "Communication cost per order", "EGP / order", 1, "all", "September 2026 cost file."],
+  ["reverse", "Reverse cost per returned order", "EGP / returned order", 1, "all", "September 2026 cost file: total reverse cost ÷ returned orders."],
+  ["codPct", "Cash collection cost, % of cash on delivery amount", "%", 100, "all", "September 2026 cost file: total cash collection cost ÷ cash on delivery amount."],
+  ["fmPerStop", "First mile cost per pickup (new merchants)", "EGP / pickup", 1, "new", "Used for new merchants: pickup stops × this rate."],
+  ["lmFixed", "Last mile fixed cost per order (new or missing merchants)", "EGP / order", 1, "new", "Network average, September 2026 cost file. Existing merchants use their own figure."],
+  ["matCost", "Packaging cost per order (new merchants using Bosta packaging)", "EGP / order", 1, "new", "Weighted average of merchants with packaging cost and packaging revenue, September 2026 cost file."],
+  ["packRev", "Packaging revenue per order (new merchants using Bosta packaging)", "EGP / order", 1, "new", "Packaging revenue ÷ orders, merchants with packaging revenue, last 3 months."],
+  ["compDefault", "Compensation per order (new merchants, or no data)", "EGP / order", 1, "new", "Compensation ÷ parcels, last 3 months."],
+  ["fmPerOrder", "First mile cost per order (merchants missing from the cost file)", "EGP / order", 1, "ex", "Network average, September 2026 cost file (total first mile ÷ parcels)."],
+  ["matPerOrder", "Packaging materials cost per order (merchants missing from the cost file)", "EGP / order", 1, "ex", "Network average of total materials per parcel, September 2026 cost file."],
+  ["atoChargeRate", "Allow to open: share of flagged orders that get charged", "%", 100, "ex", "New merchants: orders × allow to open % × this rate × plan fee. Existing merchants: fallback for months without delivery-attempt data."],
+];
+function SimCostTab({ store, onChange }) {
+  const [, bump] = useState(0);
+  const [msg, setMsg] = useState("");
   const C = PRC_ENG.costSettings(store, "month");
-  const scalar = [["First mile per stop", C.fmPerStop], ["First mile per order, default", C.fmPerOrder], ["Last mile, fixed per order", C.lmFixed], ["Last mile, variable per successful order", C.lmVar],
-    ["Hub per order", C.hub], ["Communication per order", C.comm], ["Reverse per returned order", C.reverse], ["Cash collection, share of cash collected", C.codPct], ["Packaging cost per order", C.matCost],
-    ["Packaging materials per order, default", C.matPerOrder], ["Packaging revenue per order", C.packRev], ["Compensation per order", C.compDefault], ["Allow to open charge rate", C.atoChargeRate]];
+  const D = PRC_ENG.costSettings({ ...store, cost_overrides: store.packOverrides || store.cost_overrides || {} }, "month");   // the pack's values, before this browser's changes
+  const can = store.margin !== false;
+  const local = prcLocalCosts() || {};
+  const nLocal = Object.keys(local).filter((k) => k !== "mm").length + Object.keys(local.mm || {}).length;
+  const save = (o) => { const ok = prcSaveLocalCosts(store, o && (Object.keys(o).filter((k) => k !== "mm").length || Object.keys(o.mm || {}).length) ? o : null); setMsg(ok ? "" : "This browser does not allow saving, so the change applies until the page is closed."); bump((n) => n + 1); onChange(); };
+  const setField = (k, raw, mult) => {
+    const v = +raw / mult; if (raw === "" || !isFinite(v)) return;
+    const o = { ...local, mm: { ...(local.mm || {}) } };
+    if (Math.abs(v - D[k]) < 1e-9) delete o[k]; else o[k] = v;
+    save(o);
+  };
+  const setMm = (g, raw) => {
+    const v = +raw; if (raw === "" || !isFinite(v)) return;
+    const o = { ...local, mm: { ...(local.mm || {}) } };
+    if (Math.abs(v - D.mm[g]) < 1e-9) delete o.mm[g]; else o.mm[g] = v;
+    save(o);
+  };
+  const inp = { ...SIM_IN, width: 110, textAlign: "right" };
+  const field = ([k, l, u, m, , src]) => (
+    <div key={k} style={{ padding: "8px 0", borderTop: `1px solid ${COLORS.panelBorder}` }}>
+      <label style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "center", fontSize: 13 }}>
+        <span>{l} <span style={{ color: COLORS.textFaint }}>({u})</span></span>
+        <input data-testid={"sim-cost-" + k} key={k + ":" + C[k]} aria-label={l} style={inp} type="number" step="any" defaultValue={C[k] == null ? "" : +(C[k] * m).toFixed(4)} disabled={!can} onBlur={(e) => setField(k, e.target.value, m)} onKeyDown={(e) => { if (e.key === "Enter") e.target.blur(); }} />
+      </label>
+      <div style={{ fontSize: 11.5, color: COLORS.textFaint, marginTop: 3 }}>Default {D[k] == null ? "—" : fmt(D[k] * m, 2) + (m === 100 ? "%" : "")}{Math.abs((C[k] || 0) - (D[k] || 0)) > 1e-9 ? " · changed in this browser" : ""}. {src}</div>
+    </div>
+  );
+  const sec = (s) => SIM_COST_FIELDS.filter((f) => f[4] === s).map(field);
   const th = { textAlign: "left", padding: "5px 10px", fontSize: 11.5, color: COLORS.textMuted };
+  const tol = (k, l) => <input data-testid={"sim-cost-" + k} key={k + ":" + C[k]} aria-label={l} style={{ ...inp, width: 80 }} type="number" step="0.01" defaultValue={(C[k] * 100).toFixed(2)} disabled={!can} onBlur={(e) => setField(k, e.target.value, 100)} onKeyDown={(e) => { if (e.key === "Enter") e.target.blur(); }} />;
+  const gs = Object.keys(C.mm).sort();
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-      <SimCard title="Cost assumptions" note="Read only. Defaults come from the profitability file; overrides set in the pack are already applied.">
-        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}><tbody>
-          {scalar.map(([l, v]) => <tr key={l} style={{ borderTop: `1px solid ${COLORS.panelBorder}` }}><td style={{ padding: "6px 10px" }}>{l}</td><td style={{ padding: "6px 10px", textAlign: "right", fontFamily: MP_MONO }}>{v == null ? "—" : fmt(v, 4)}</td></tr>)}
-        </tbody></table>
+      <SimCard title="Cost assumptions" note={can ? "You can change these. Changes are saved in this browser only (the portal has no server to share them yet) and apply right away to every tab in this browser. Defaults come from the September 2026 profitability file." : "This pricing pack has no cost data, so there is nothing to change."}>
+        <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+          <span style={{ fontSize: 12.5, color: COLORS.textMuted }}>{nLocal ? nLocal + " value" + (nLocal === 1 ? "" : "s") + " changed in this browser." : "All values are the defaults."}</span>
+          {nLocal > 0 && <button data-testid="sim-cost-reset" onClick={() => save(null)} style={UI.btnSmall}>Reset to defaults</button>}
+        </div>
+        {msg && <div role="alert" style={{ fontSize: 12.5, color: COLORS.amber, marginTop: 6 }}>{msg}</div>}
       </SimCard>
-      <SimCard title="Middle mile cost per leg, by governorate (EGP)">
-        <div style={{ columns: "3 220px", fontSize: 12.5 }}>
-          {Object.keys(C.mm).sort().map((g) => <div key={g} style={{ display: "flex", justifyContent: "space-between", padding: "3px 0", borderBottom: `1px solid ${COLORS.panelBorder}` }}><span>{g}</span><span style={{ fontFamily: MP_MONO }}>{fmt(C.mm[g], 2)}</span></div>)}
-          {Object.keys(C.mm).length === 0 && <div style={{ color: COLORS.textMuted }}>No cost data in this pack.</div>}
+      <SimCard title="Applied on all merchants">{sec("all")}</SimCard>
+      <SimCard title="Middle mile cost per leg, by governorate (EGP)" note="Each order has two legs: pickup governorate and drop-off governorate. Source: September 2026, total governorate middle mile cost ÷ legs.">
+        <div style={{ columns: "3 240px", fontSize: 12.5 }}>
+          {gs.map((g) => (
+            <label key={g} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, padding: "3px 0", borderBottom: `1px solid ${COLORS.panelBorder}`, breakInside: "avoid" }}>
+              <span>{g}</span><input key={g + ":" + C.mm[g]} aria-label={"Middle mile cost per leg, " + g} style={{ ...inp, width: 100, padding: "6px 8px" }} type="number" step="any" defaultValue={+C.mm[g].toFixed(3)} disabled={!can} onBlur={(e) => setMm(g, e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") e.target.blur(); }} />
+            </label>
+          ))}
+          {gs.length === 0 && <div style={{ color: COLORS.textMuted }}>No cost data in this pack.</div>}
         </div>
       </SimCard>
-      <SimCard title="GM2 range" note="Expected GM2 % by monthly orders. Fixed: September 2026 actual profit and loss.">
-        <table style={{ borderCollapse: "collapse", fontSize: 13 }}>
-          <thead><tr><th style={th}>Orders a month</th><th style={{ ...th, textAlign: "right" }}>Expected GM2 %</th></tr></thead>
-          <tbody>{PRC_ENG.GM2_RANGE.map((g) => <tr key={g[0]} style={{ borderTop: `1px solid ${COLORS.panelBorder}` }}><td style={{ padding: "5px 10px" }}>{PRC_ENG.gm2RangeLabel(g, true)}</td><td style={{ padding: "5px 10px", textAlign: "right", fontFamily: MP_MONO }}>{pct(g[2], 1)}</td></tr>)}</tbody>
-        </table>
-        <div style={{ fontSize: 11.5, color: COLORS.textFaint, marginTop: 6 }}>Variance tolerance: green from {fmt(C.tolG * 100, 0)} points, amber from {fmt(C.tolY * 100, 0)} points, red below.</div>
+      <SimCard title="Applied on new merchants" note="Used on the New merchant tab. Last mile fixed cost and compensation are also used for existing merchants that have no figure of their own.">{sec("new")}</SimCard>
+      <SimCard title="Applied on existing merchants" note="Used on the Existing merchants simulation tab.">{sec("ex")}</SimCard>
+      <SimCard title="GM2 range" note="The merchant's orders per month picks the expected GM2 %, and the gap to its simulated GM2 % is coloured by the tolerance.">
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 24 }}>
+          <div>
+            <table style={{ borderCollapse: "collapse", fontSize: 13 }}>
+              <thead><tr><th style={th}>Orders a month</th><th style={{ ...th, textAlign: "right" }}>Expected GM2 %</th></tr></thead>
+              <tbody>{PRC_ENG.GM2_RANGE.map((g) => <tr key={g[0]} style={{ borderTop: `1px solid ${COLORS.panelBorder}` }}><td style={{ padding: "5px 10px" }}>{PRC_ENG.gm2RangeLabel(g, true)}</td><td style={{ padding: "5px 10px", textAlign: "right", fontFamily: MP_MONO }}>{pct(g[2], 1)}</td></tr>)}</tbody>
+            </table>
+            <div style={{ fontSize: 11.5, color: COLORS.textFaint, marginTop: 6 }}>Fixed: September 2026 actual profit and loss by monthly orders range. Not editable.</div>
+          </div>
+          <div>
+            <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>GM2 variance tolerance</div>
+            <table style={{ borderCollapse: "collapse", fontSize: 13 }}>
+              <thead><tr><th style={th}>Colour</th><th style={th}>Simulated GM2 % minus expected GM2 %</th></tr></thead>
+              <tbody>
+                <tr style={{ borderTop: `1px solid ${COLORS.panelBorder}` }}><td style={{ padding: "5px 10px", color: COLORS.teal, fontWeight: 600 }}>Green</td><td style={{ padding: "5px 10px" }}>{tol("tolG", "Green from (percentage points)")} pp and above</td></tr>
+                <tr style={{ borderTop: `1px solid ${COLORS.panelBorder}` }}><td style={{ padding: "5px 10px", color: COLORS.amber, fontWeight: 600 }}>Yellow</td><td style={{ padding: "5px 10px" }}>{tol("tolY", "Yellow from (percentage points)")} pp to just below green</td></tr>
+                <tr style={{ borderTop: `1px solid ${COLORS.panelBorder}` }}><td style={{ padding: "5px 10px", color: COLORS.coral, fontWeight: 600 }}>Red</td><td style={{ padding: "5px 10px" }}>below {fmt(C.tolY * 100, 2)} pp</td></tr>
+              </tbody>
+            </table>
+            <div style={{ fontSize: 11.5, color: COLORS.textFaint, marginTop: 6 }}>{C.tolY > C.tolG ? "Yellow starts above green, so no result can be yellow. Set yellow below green. " : ""}Defaults: green from {fmt(D.tolG * 100, 2)} pp, yellow from {fmt(D.tolY * 100, 2)} pp. pp = percentage points.</div>
+          </div>
+        </div>
       </SimCard>
     </div>
+  );
+}
+
+// ---------------------------------------------------------------- how it's calculated
+// Cost, GM2 and profit lines appear only for viewers who may see margin.
+function SimHowTab({ store, canMargin }) {
+  const H = ({ children }) => <h3 style={{ fontSize: 14, fontWeight: 700, margin: "16px 0 6px" }}>{children}</h3>;
+  const L = ({ items }) => <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13, lineHeight: 1.65 }}>{items.filter(Boolean).map((t, i) => <li key={i}>{t}</li>)}</ul>;
+  const m = canMargin && store.margin !== false;
+  return (
+    <SimCard title="How the numbers are calculated">
+      <H>Data</H>
+      <L items={[
+        "Orders: every order with a final status in the month (delivered or returned), from the deliveries table. Deleted orders and status 48 are excluded. Bosta internal accounts are excluded.",
+        "Months: " + store.months.slice().sort().join(", ") + ". Merchant data as of " + store.asof + ".",
+        "Prices: the rate card (plan prices and plan card), copied on " + (store.pricing_asof || store.asof) + ".",
+        m && "Costs per merchant: first mile, last mile fixed and packaging materials per order come from the September 2026 profitability file, per main account (sub-accounts use their main account's figures). Middle mile is rebuilt from each merchant's own pickup and drop-off governorates. Other costs come from the Cost assumptions tab.",
+        m && "Compensation: per order, for the selected month or the 3 months ending in it (Settings, Compensation per order).",
+        "Industry: the business's industry categories; when blank, the latest monthly industry. One merchant can have several industries; each counts separately. A main account with no industry of its own takes the industry of its sub-account with the most orders.",
+        m && "Cost assumptions: only the VP can change them, on the Cost assumptions tab. Changes are kept in that browser only.",
+      ]} />
+      <H>New merchant: peer reference</H>
+      <L items={[
+        "Main accounts are grouped by monthly orders (all their accounts added up): 0–50, 51–99, 100–300, 301–600, 601–999, 1,000–1,500, 1,501–2,000, then steps of 500. Each main account is counted in the group of its orders that month, over the last 3 months.",
+        "The merchant profile's orders per month picks the group. If fewer than " + SIM_PEER_MIN + " main accounts are in it, neighbouring groups are added.",
+        "The peer reference always uses all industries. It shows the 5 plans with the most peer orders, sorted by Cairo send rate, highest first, as soon as orders per month is above 0.",
+        "Selected peer KPIs: main accounts in the same volume group, filtered by Peer industry (All industries by default; picking an industry in the merchant profile sets it). With industries picked, a main account is a peer when any of its industries is picked; main accounts with no industry are left out.",
+        "KPIs: DSR is delivered (not RTO) orders ÷ total orders. Allow to open (flagged), paid flexship, insurance and next day COD are orders ÷ total orders. The merchant row uses the merchant profile inputs; variance is merchant minus peers, in percentage points.",
+        m && "Peers' GM2 %: their actual revenue minus cost on that plan. A plan with negative GM2 is flagged as a losing plan, not recommended for new acquisitions. GM2 % for this merchant: the merchant profile simulated on that plan.",
+        m && "Recommended plans: the two plans in the table with the highest GM2 % for this merchant, leaving out losing plans and plans with negative GM2 for this merchant.",
+        m && "Summary: expected GM2 % comes from the GM2 range on the Cost assumptions tab. Variance = simulated GM2 % minus expected GM2 %, coloured by the GM2 variance tolerance.",
+        "VAS for new merchants: next day COD revenue = orders × next day COD % × the plan's next-day fee % × average cash on delivery × cash on delivery % (the plan's minimum fee is not modelled). Insurance revenue = orders × insurance % × insurance rate × average cash on delivery.",
+        "Order mix: the last zone is 100% minus the other zones; in the size mix, light bulky is 100% minus the other sizes. A negative value stops the results until the mix is fixed.",
+      ]} />
+      <H>Repricing</H>
+      <L items={[
+        "Every order is repriced on the chosen plan by order type, pickup zone, drop-off zone and size.",
+        "Customer return pickups and cash collections are priced on the reversed lane (merchant zone to customer zone), the way Bosta bills them.",
+        "Bundle orders: the bundle discount equals the order's price on the simulated plan, so bundle orders always net to zero shipping. Bundle sales stay as actual.",
+        "Allow to open, when the plan charges it: flagged orders with at least one delivery attempt × the plan's fee (customer return pickups and pick & choose orders are never charged).",
+        "Flexship: paid flexship orders × the plan's flexship fee.",
+        "Next day COD and extra COD on the current plan: actual revenue. Next day COD on another plan: actual × the new plan's next-day % ÷ the current plan's %. Minimum charges are not modelled.",
+        "Extra COD on another plan: the plan's % × the cash on delivery amount above the plan's COD limit, over all orders. Only when the plan charges it.",
+        "Fulfillment fee revenue and cost are excluded from every number. Drop-off zone fees are shown on their own line and kept as actual on every plan. Insurance, cash on delivery fee, packaging, packaging delivery, pickup and zero cash on delivery discount stay as actual.",
+        "RTO discount (the merchant's own): per order, discount ÷ actual shipping fee × the order's price on the plan. Promo discount: kept at the same % of shipping and add-on revenue as in the actual month. Both can be switched off in Settings.",
+        "Return discount by customer colour: the % entered × the return shipping fee of returns to customers of that colour, on the plan being simulated.",
+      ]} />
+      <H>Existing merchants simulation</H>
+      <L items={[
+        "Simulation type: price plan change, RTO colour discount and promo engine discount, alone or together, applied in that order: the new plan first, then the colour discount, then the promo engine on top.",
+        "Summary: actual, current plan (simulated), then the new plan; when discounts are also chosen, the new plan is shown before and after discounts. What changes compares the final scenario with the current plan, step by step.",
+        "ASP bridge: current plan ASP to the final ASP, one bar per revenue line whose value per order changes.",
+      ]} />
+      <H>Promo engine</H>
+      <L items={[
+        "The month is scaled to the target: every order count, mix and cost line grows in the same proportion.",
+        "Promo type Shipping: one order type (or all orders) and the drop-off zones; the promo applies to those orders' shipping fee at the target volume. Bundle orders are left out.",
+        "Promo type VAS: one fee (extra COD, next day COD, allow to open, flexship); the promo applies to the orders that pay it. VAS fees are not split by zone in the data, so a zone choice applies the zones' share of orders.",
+        "Promo cost = promo orders × discount per order. Promo orders = the smaller of max promo orders and the orders that qualify. Discount per order = % × the average fee per qualifying order, or the fixed EGP amount, capped at that average fee.",
+      ]} />
+      <H>{m ? "Revenue and profit" : "Revenue"}</H>
+      <L items={[
+        "Total revenue = shipping + add-on services + packaging and pickup fees + bundle sales − discounts.",
+        "ASP = total revenue ÷ orders.",
+        m && "GM2 = total revenue − total direct cost. GM2 % = GM2 ÷ total revenue.",
+      ]} />
+      <H>Check</H>
+      <p style={{ fontSize: 13, lineHeight: 1.6, margin: 0 }}>Simulating each merchant on the plan it actually used reproduces actual revenue within 0.1% (tests/pricing.mjs checks this on every build).</p>
+    </SimCard>
   );
 }
 
@@ -623,6 +924,7 @@ function PricingSimulatorScreen({ nav, viewerKey, initialId, fromScreen, onBack 
   const canMargin = prcCanSeeMargin(viewerKey) && fromScreen !== "tl";
   const canCost = prcCanSeeCostTab(viewerKey) && (!fromScreen || fromScreen === "vp");
   const [tab, setTab] = useState("existing");
+  const [costVer, setCostVer] = useState(0);   // bumps when the VP changes a cost assumption, so every tab recalculates
   const [store, setStore] = useState(null);
   const [error, setError] = useState(null);
   useEffect(() => {
@@ -630,15 +932,25 @@ function PricingSimulatorScreen({ nav, viewerKey, initialId, fromScreen, onBack 
     prcLoadStore(canMargin).then((s) => { if (alive) setStore(s); }).catch((e) => { if (alive) setError("Could not load the pricing data (" + (e.message || e) + ")."); });
     return () => { alive = false; };
   }, [canMargin]);
-  const tabs = [["existing", "Existing merchants simulation"], ["new", "New merchant"]].concat(canCost ? [["cost", "Cost assumptions"]] : []);
+  const tabs = [["existing", "Existing merchants simulation"], ["new", "New merchant"]].concat(canCost ? [["cost", "Cost assumptions"]] : [], [["how", "How it's calculated"]]);
+  // Export PDF: the browser's print dialog ("Save as PDF"). The print style hides the buttons and keeps the inputs and results of the open tab.
+  const exportPdf = () => {
+    const t0 = document.title;
+    document.title = "Pricing simulator · " + (tabs.find((x) => x[0] === tab) || [])[1] + " · " + new Date().toISOString().slice(0, 10);
+    const done = () => { document.title = t0; window.removeEventListener("afterprint", done); };
+    window.addEventListener("afterprint", done);
+    try { window.print(); } catch (e) { done(); }
+  };
   return (
     <div className="tt-shell" style={{ minHeight: "100vh", background: COLORS.bg, color: COLORS.text, fontFamily: THEME.font }}>
       <div className="tt-wrap" style={{ maxWidth: 1240 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 14, marginBottom: 14, flexWrap: "wrap" }}>
           <button data-testid="sim-back" onClick={onBack} style={UI.btn}><ArrowLeft size={15} strokeWidth={1.75} aria-hidden="true" />Back</button>
           <h1 style={{ ...UI.title, margin: 0 }}>Pricing simulator</h1>
-          <span style={{ fontSize: 12, color: COLORS.textMuted }}>{store ? "Data as of " + store.asof + ", rate card " + store.pricing_asof + ". EGP before VAT." : ""}</span>
+          <span style={{ fontSize: 12, color: COLORS.textMuted }}>{store ? "Data as of " + store.asof + ", rate card " + store.pricing_asof + ". EGP before VAT. Fulfillment revenue and cost are excluded." : ""}</span>
+          {store && prcCanUse(viewerKey) && <button data-testid="sim-export" className="sim-noprint" onClick={exportPdf} style={{ ...UI.btn, marginLeft: "auto" }}><Download size={15} strokeWidth={1.75} aria-hidden="true" />Export PDF</button>}
         </div>
+        <style>{"@media print{.sim-noprint,[data-testid=sim-back],[role=tablist]{display:none!important}.tt-shell{background:#fff!important;min-height:0!important}.tt-wrap{max-width:none!important;padding:0!important}*{box-shadow:none!important}}"}</style>
         {!prcCanUse(viewerKey) ? <MPBanner text="The pricing simulator is for team leaders, heads and the VP." /> : (
           <>
             <div role="tablist" style={{ display: "flex", gap: 6, marginBottom: 14, flexWrap: "wrap" }}>
@@ -649,9 +961,11 @@ function PricingSimulatorScreen({ nav, viewerKey, initialId, fromScreen, onBack 
             </div>
             {error && <MPBanner text={error} />}
             {!error && !store && <div style={{ fontSize: 13, color: COLORS.textMuted, padding: "20px 2px" }}>Loading the pricing data&hellip;</div>}
-            {store && tab === "existing" && <SimExistingTab store={store} viewer={viewer} canMargin={canMargin} initialId={initialId} />}
-            {store && tab === "new" && <SimNewTab store={store} canMargin={canMargin} />}
-            {store && tab === "cost" && canCost && <SimCostTab store={store} />}
+            {/* every tab stays mounted (hidden when not open), so inputs are kept when switching tabs */}
+            {store && <div hidden={tab !== "existing"}><SimExistingTab store={store} viewer={viewer} canMargin={canMargin} initialId={initialId} costVer={costVer} /></div>}
+            {store && <div hidden={tab !== "new"}><SimNewTab store={store} canMargin={canMargin} costVer={costVer} /></div>}
+            {store && canCost && <div hidden={tab !== "cost"}><SimCostTab store={store} onChange={() => setCostVer((n) => n + 1)} /></div>}
+            {store && tab === "how" && <SimHowTab store={store} canMargin={canMargin} />}
             {store && !canMargin && <div style={{ fontSize: 12, color: COLORS.textFaint, marginTop: 14 }}>Cost and margin are not shown in this view.</div>}
           </>
         )}

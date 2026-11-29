@@ -53,6 +53,10 @@ Every view starts with a Live block (parcels created and picked up today, from `
 
 ## Latest changes (Nov 29)
 - Live, VP view: adds up every business in the live file with no condition (any segment, with or without an AM, any account type), so it equals the warehouse total. Other views are unchanged. `docs/LIVE.md`.
+- Pricing simulator brought in line with the Merchant Pricing Simulator: peer reference and selected peer KPIs, industry, size mix,
+  Settings (keep RTO / promo discount, compensation basis), How it's calculated tab, Export PDF, editable Cost assumptions for the VP
+  (kept in the VP's browser). Inputs are kept when switching tabs. Details: `docs/DATA_SOURCES.md`, "Simulator features ported on 2026-11-29".
+  The pricing packs must be rebuilt (`npm run build:pricing`, with and without `--with-cost`) to carry the peers and industries.
 
 ## Latest changes (Nov 28)
 - Month filter on every home view: current month + 3 months back (AM views: calendar months; Sales: sales months; VP / heads / team leaders: calendar month with its sales month). Past months use the owner at the end of that month, that month's targets ("no target" when none) and today's team structure. New: `scripts/build_history.py`, `sql/pull_roster_history.sql`, `tests/month_filter.mjs`; `jobs/refresh_payload.py` step 8 builds and uploads `payload-<key>.json`. Details: `docs/METRICS.md`, "Month filter".

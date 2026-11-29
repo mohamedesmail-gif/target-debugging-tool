@@ -11,6 +11,11 @@ Output : data/pricing_store.b64 = base64(gzip(JSON)) with
            net   {mm, pick, drop}      middle-mile legs and cost per governorate
            pricing {plans, card}       the rate card, ~295 plans
            m     {id: {month: record}} merchant-month records (a, g, L, P, Y, D, T, Z, X)
+           seg   {id: segment}
+           ind   {tags, combos, acc: {id: combo index}}   industries (New merchant tab, merchant data)
+           peers {months, bands, fields, data: {band: {industry combo: {mains, O, plans: {plan: [13 values]}}}}}
+                 main accounts grouped by monthly orders, last 3 months (New merchant: peer reference). The no-cost pack
+                 zeroes the cost values (file_cost, mm_cost, comp), so peers' GM2 cannot be computed from it.
 
 Usage:
     python scripts/build_pricing.py --export <simulator_export.json> [--ids data/roster_ids.json] [--months 2026-10]
@@ -71,6 +76,15 @@ def strip_cost(store):
             rec['a'][i_comp] = 0
             rec['a'][i_comp3] = 0
             rec.pop('L', None)               # middle-mile legs
+    if store.get('peers'):                    # peers: file cost, middle-mile cost and compensation per plan are cost data
+        pf = store['peers']['fields']
+        zero = [pf.index(k) for k in ('file_cost', 'mm_cost', 'comp') if k in pf]
+        for by_ind in store['peers']['data'].values():
+            for g in by_ind.values():
+                g.pop('mm', None)
+                for v in g['plans'].values():
+                    for i in zero:
+                        v[i] = 0
     store['margin'] = False
     return store
 
@@ -87,7 +101,7 @@ def build(export_path, keep_ids=None, keep_months=None):
         sys.exit('no months left after --months filter; export has ' + ', '.join(idx['months']))
 
     # index.merchants rows: [id, name, main, segment, plan, ?, [fm, lmf, mat], flags, orders_total, [per-month orders]]
-    cost, plan, main, name = {}, {}, {}, {}
+    cost, plan, main, name, seg = {}, {}, {}, {}, {}
     for row in idx['merchants']:
         mid = row[0]
         if keep_ids is not None and mid not in keep_ids:
@@ -95,6 +109,7 @@ def build(export_path, keep_ids=None, keep_months=None):
         name[mid] = row[1]
         main[mid] = row[2]
         plan[mid] = row[4]
+        seg[mid] = row[3]
         if isinstance(row[6], list) and len(row[6]) >= 3:
             cost[mid] = [round(float(x), 6) for x in row[6][:3]]
 
@@ -129,11 +144,20 @@ def build(export_path, keep_ids=None, keep_months=None):
         'name': name,
         'net': net,
         'm': m,
+        'seg': seg,
         'pricing': {'plans': pricing['plans'], 'card': pricing['card']},
         # cost overrides the simulator's owner saved outside the rate card (see docs/DATA_SOURCES.md)
         'cost_overrides': (d.get('owner_cost_changes') or {}).get('settings/costs') or {},
         'margin': True,
     }
+    ind = f.get('data/industry.json')
+    if ind:                                   # industries of the kept accounts and their main accounts
+        wanted = keep | set(main.values())
+        store['ind'] = {'asof': ind.get('asof'), 'tags': ind['tags'], 'combos': ind['combos'],
+                        'acc': {k: v for k, v in ind['acc'].items() if k in wanted}}
+    peers = f.get('data/peers.json')
+    if peers:                                 # aggregates over every main account (no merchant detail), kept whole
+        store['peers'] = {k: peers[k] for k in ('asof', 'months', 'bands', 'fields', 'data') if k in peers}
     return store, len(m)
 
 
