@@ -21,7 +21,8 @@ def domain(u):
 
 def vp_group(r):
     """Pack key of a VP-only merchant (scope 'vp'): the same names as sql/pull_portfolio_monthly.sql."""
-    return 'VP \u00b7 Box' if r[3] == 'Box' else 'VP \u00b7 No segment' if r[3] in (None, '', 'Non') else 'VP \u00b7 Other segments'
+    five = ('Key-Account', 'Growth-Fashion', 'Growth-Cosmetics', 'Growth-General-Trade', 'Startups')
+    return 'VP \u00b7 Box' if r[3] == 'Box' else 'VP \u00b7 No segment' if r[3] in (None, '', 'Non') else 'VP \u00b7 No AM' if r[3] in five else 'VP \u00b7 Other segments'
 
 def build(prev, rows, daily, meta, pfm, xmart=None):
     p = {r[0]: [r[6], daily[r[0]]] for r in rows}

@@ -41,6 +41,24 @@ analyzeAm({ target: 0, base: ((DATA.salesExtra || {}).merchants || []).length, m
 });
 const LEAD_BY_ID = new Map(LEAD_ROWS.concat(LEAD_EXTRA_ROWS, SALES_EXTRA_ROWS).map((r) => [r.id, r]));
 
+// The merchants a view counts. "Pickups so far" (target card) and "Total pickups" (Activity analysis) use this same set (from 1 Dec 2026):
+//   VP: every business in the data (AM portfolios, sales reps' merchants, Box, no segment, the five segments with no AM, other segments);
+//   head / team leader: the portfolios of its AMs + the merchants of its sales reps (new, last month's new, reactivations), wherever they sit;
+//   AM: its portfolio. Each merchant once. viaSales: merchant id -> the sales rep it came with (when not in one of the view's AM portfolios).
+function leadScopeRows(kind, ent) {
+  const mem = orgMembers(kind, ent), names = new Set(mem.ams.map((a) => a.name));
+  const rows = LEAD_ROWS.filter((r) => names.has(r.amName)), seen = new Set(rows.map((r) => r.id)), viaSales = new Map();
+  mem.sales.forEach((s) => (s.newList || []).concat(s.cohortList || [], s.reactList || []).forEach((x) => { const r = LEAD_BY_ID.get(x[0]); if (r && !seen.has(r.id)) { rows.push(r); seen.add(r.id); viaSales.set(r.id, s); } }));
+  if (kind === "vp") LEAD_ROWS.concat(LEAD_EXTRA_ROWS, SALES_EXTRA_ROWS).forEach((r) => { if (!seen.has(r.id)) { rows.push(r); seen.add(r.id); } });
+  return { mem, rows, viaSales };
+}
+const LEAD_SCOPE_PICKED = new Map();
+function leadScopePicked(kind, ent) {   // pickups of the month so far over leadScopeRows (cached per view)
+  const k = kind + ":" + (kind === "vp" ? "" : ent.id || ent.name);
+  if (!LEAD_SCOPE_PICKED.has(k)) LEAD_SCOPE_PICKED.set(k, leadScopeRows(kind, ent).rows.reduce((s, r) => s + (r.mtd || 0), 0));
+  return LEAD_SCOPE_PICKED.get(k);
+}
+
 // ---------- permissions ----------
 function parseViewer(key) {
   if (!key || key === "vp") return { kind: "vp" };
@@ -84,13 +102,8 @@ function leadCrumbs(nav, headId, tlId, lastLabel) {
 function leadScope(kind, ent) {
   // kind "vpgroup": one VP-only group (Box / No segment / Other segments), ent = { group }
   if (kind === "vpgroup") { const sc = orgScore("vp", LEAD_VP_ENT); return { ams: [], sales: [], rows: LEAD_EXTRA_ROWS.filter((r) => r.seg === ent.group), sc, g: sc.g, groupBy: { title: "Account manager", of: (r) => r.amName } }; }
-  const mem = orgMembers(kind, ent);
-  const names = new Set(mem.ams.map((a) => a.name));
+  const { mem, rows, viaSales } = leadScopeRows(kind, ent);   // the view's merchants: AM portfolios + sales reps' merchants (+ every other business for the VP)
   const sc = orgScore(kind, ent);
-  const rows = LEAD_ROWS.filter((r) => names.has(r.amName)), seen = new Set(rows.map((r) => r.id)), viaSales = new Map();
-  // + the merchants of the scope's sales reps (new, last month's new, reactivations), also when they are in no AM portfolio
-  mem.sales.forEach((s) => (s.newList || []).concat(s.cohortList || [], s.reactList || []).forEach((x) => { const r = LEAD_BY_ID.get(x[0]); if (r && !seen.has(r.id)) { rows.push(r); seen.add(r.id); viaSales.set(r.id, s); } }));
-  if (kind === "vp") LEAD_EXTRA_ROWS.concat(SALES_EXTRA_ROWS).forEach((r) => { if (!seen.has(r.id)) { rows.push(r); seen.add(r.id); } });   // the VP also sees Box / no-segment merchants
   // how "View merchants" aggregates a card's merchants: per segment (VP), per team leader (head), per account manager and sales rep (team leader).
   // A merchant counts once: under its AM when the AM is in the scope, otherwise under the sales rep it came with.
   const tlName = (id) => (id && ORG_TL[id] ? ORG_TL[id].name : "Directly under the head");
@@ -101,7 +114,7 @@ function leadScope(kind, ent) {
   return { ...mem, rows, sc, g: sc.g, groupBy };
 }
 // where a pickups figure stands against its goal (the monthly target of the targets sheet, factor 1).
-// sales = true: a sales rep's (or sales-only team's) new pickups, measured on the sales month (25th to 24th) and its working days.
+// sales = true: a sales rep's (or sales-only team's) new pickups, measured on the sales month (25th of last month to the month end) and its working days.
 function leadStanding(actual, target, factor, sales) {
   if (!target) return null;
   const full = sales ? SALES_M.wdFull : DATA.wdFull, elapsed = sales ? SALES_M.wdElapsed : DATA.wdElapsed, remaining = Math.max(0, full - elapsed);
@@ -232,7 +245,7 @@ function LeadSection({ title, info, children }) {
 // ---------- Activity analysis (month to date) ----------
 // The Daily analysis idea over the whole month so far: every merchant is compared with the same days of last month
 // (growers / droppers at +/-15% GR, as in the AM view). Every card opens the list of merchants behind its number.
-const LEAD_SEG_LABEL = { "Key-Account": "Key Accounts", "Growth-Fashion": "Growth Fashion", "Growth-Cosmetics": "Growth Cosmetics", "Growth-General-Trade": "Growth General Trade", Startups: "Startups", Box: "Box", "No segment": "No segment", "Other segments": "Other segments" };
+const LEAD_SEG_LABEL = { "Key-Account": "Key Accounts", "Growth-Fashion": "Growth Fashion", "Growth-Cosmetics": "Growth Cosmetics", "Growth-General-Trade": "Growth General Trade", Startups: "Startups", Box: "Box", "No segment": "No segment", "No AM": "No AM (five segments)", "Other segments": "Other segments" };
 const leadSegLabel = (x) => LEAD_SEG_LABEL[x] || "Other";
 const ACT_GROUPS = [
   ["Grower", "Growers", COLORS.teal, "Merchants whose average pickups per working day so far is at least 15% above the same days of last month. A merchant with no pickups in those days and pickups now counts as a grower."],
@@ -245,9 +258,8 @@ const ACT_GROUPS = [
 function ActCard({ label, info, value, sub, accent, active, onClick, count }) {
   return (
     <div onClick={onClick} style={{ ...UI.tile, cursor: "pointer", outline: active ? `2px solid ${COLORS.navy}` : "none", outlineOffset: -1, position: "relative" }}>
-      <KpiHead label={label} info={info} />
+      <KpiHead label={label} info={cardTip(info, sub)} />
       <div style={{ ...UI.kpi, color: accent || COLORS.text }}>{value}</div>
-      {sub && <div style={{ marginTop: 6, fontSize: 12, color: COLORS.textMuted }}>{sub}</div>}
       <button aria-label={"Show the merchants behind " + label} aria-expanded={!!active} onClick={(e) => { e.stopPropagation(); onClick(); }} style={{ ...UI.btnSmall, marginTop: 8, padding: "4px 10px", fontSize: 11.5 }}>
         {active ? "Hide merchants" : "View merchants"}<ChevronRight size={13} strokeWidth={1.75} aria-hidden="true" style={{ transform: active ? "rotate(90deg)" : "none" }} />
       </button>
@@ -554,7 +566,7 @@ function LeadershipScreen({ nav, mode }) {
   const isAll = tab === "all", head = isAll ? null : LEAD_HEAD_BY_TEAM[tab];
   const [vpSub, setVpSub] = useState("totals");
   const sc = useMemo(() => orgScore("vp", LEAD_VP_ENT), []);
-  const vpGroups = ["Box", "No segment", "Other segments"].filter((g) => LEAD_EXTRA_ROWS.some((r) => r.seg === g));   // VP-only groups (active merchants outside the five segments)
+  const vpGroups = ["Box", "No segment", "No AM", "Other segments"].filter((g) => LEAD_EXTRA_ROWS.some((r) => r.seg === g));   // VP-only groups (active merchants outside the five segments)
   const vpItems = [["totals", "Totals"], ...headTabs.map(([k, l]) => [k, l]), ...vpGroups.map((g) => ["vpg:" + g, g])];
   const vpActive = vpItems.some(([k]) => k === vpSub) ? vpSub : "totals";
   const title = isAll ? ORG.vp.name : LEAD_TAB_LABEL[tab];

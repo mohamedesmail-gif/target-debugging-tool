@@ -3,7 +3,7 @@
 Examples
   python scripts/render_sql.py sql/pull_issue_rows_current_month.sql --from 2026-10-01 --to 2026-10-05 --rn 0 700
   python scripts/render_sql.py sql/pull_daily_packs.sql --from 2026-09-01 --to 2026-10-04 --limit 1000 --offset 0
-  python scripts/render_sql.py sql/pull_sales_cohorts.sql --from 2026-10-01 --to 2026-10-05 --new-from 2026-09-25 --new-to 2026-10-25 --prev-from 2026-08-25 --prev-to 2026-09-25 --snapshot 2026-09-01
+  python scripts/render_sql.py sql/pull_sales_cohorts.sql --from 2026-10-25 --to 2026-12-01 --new-from 2026-10-25 --new-to 2026-11-25 --prev-from 2026-09-25 --prev-to 2026-10-25 --snapshot 2026-10-01
   python scripts/render_sql.py <template> ... -o out.sql
 
 The AM list and the sales list come from data/org_final.json (built from the targets workbook).
@@ -21,9 +21,10 @@ def main():
     ap.add_argument('--owner-month', default=None, help='past month: the owner snapshot (public.businesses_monthly_snapshot.snapshot_month, the 1st of the month)')
     ap.add_argument('--owner-snapshot', default='1900-01-01', help='sales cohorts: snapshot for the owner of new merchants and reactivations (none: the live owner)')
     ap.add_argument('--rn', nargs=2, type=int, default=[0, 700]); ap.add_argument('--limit', type=int, default=1000); ap.add_argument('--offset', type=int, default=0)
+    ap.add_argument('--people-month', default=None, help='YYYY-MM whose targets table gives the AM / sales names (default: the month of --to; set it when --to is the 1st of the next month)')
     a = ap.parse_args()
-    # people of the month: the targets table of the month of --to (data/commercial_monthly_targets_db_YYYY-MM.json), else the built org file
-    tf = ROOT / 'data' / ('commercial_monthly_targets_db_%s.json' % a.to[:7])
+    # people of the month: the targets table of the month of --to (or --people-month) (data/commercial_monthly_targets_db_YYYY-MM.json), else the built org file
+    tf = ROOT / 'data' / ('commercial_monthly_targets_db_%s.json' % (a.people_month or a.to[:7]))
     if tf.exists():
         t = json.load(open(tf, encoding='utf-8'))
         am_names = sorted({r[1] for r in t if r[2] == 'Account Manager'}); sales_names = sorted({r[1] for r in t if r[2] == 'Sales Manager'})

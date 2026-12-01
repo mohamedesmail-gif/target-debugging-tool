@@ -16,6 +16,13 @@ function mpCompact(n, d) {
 function mpPctStr(v, d) { return v == null || Number.isNaN(v) ? "—" : v.toFixed(d == null ? 1 : d) + "%"; }
 const mpOk = (v) => v != null && !Number.isNaN(v);
 
+// card notes (the line that used to sit under a card's value) go inside the card's info icon, never as text on the card:
+// the notes come first, in bold, then the explanation of how the number is calculated
+function cardTip(info, ...notes) {
+  const n = notes.filter((x) => x != null && x !== "" && x !== false);
+  if (!n.length) return info || null;
+  return <span>{n.map((x, i) => <span key={i} style={{ display: "block", fontWeight: 600 }}>{x}</span>)}{info && <span style={{ display: "block", marginTop: 6 }}>{info}</span>}</span>;
+}
 function InfoTip({ text }) {
   const [open, setOpen] = useState(false);
   const [flip, setFlip] = useState(false); // open towards the left when the icon is close to the right edge of the screen
@@ -319,10 +326,9 @@ function MPDeltaChip({ d }) {
 function MPKpi({ label, value, sub, delta, info, accent, prev }) {
   return (
     <div style={{ ...UI.tile }}>
-      <KpiHead label={label} info={info} />
+      <KpiHead label={label} info={cardTip(info, sub, prev)} />
       <div style={{ ...UI.kpi, color: accent || COLORS.text }}>{value}</div>
-      <div style={{ marginTop: 7, display: "flex", gap: 6, alignItems: "center", fontSize: 11, color: COLORS.textMuted, flexWrap: "wrap" }}>{delta && <MPDeltaChip d={delta} />}{sub && <span>{sub}</span>}</div>
-      {prev && <div style={{ marginTop: 5, fontSize: 11, color: COLORS.textFaint }}>{prev}</div>}
+      {delta && <div style={{ marginTop: 7, display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}><MPDeltaChip d={delta} /></div>}
     </div>
   );
 }

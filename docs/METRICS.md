@@ -45,20 +45,44 @@ Fashion head fresh-sales target 27,600 vs 23,000 for the five listed Fashion sal
 - About half of the tickets can be linked to a merchant.
 - The mart's Oct 5 partial data is in the monthly Oct row; the daily packs end on Oct 4.
 
-## Periods: sales month vs calendar month (from 28 Nov 2026)
-- **Sales views** (the sales rep screen, its portfolio overview and merchant view, and the sales panels inside the team leader and head views) run on the **sales month**: from the 25th of last month to the 24th of this month. From the 25th on, the sales month is the next calendar month (28 Nov is December = 25 Nov to 24 Dec). Code: `sales_window()` / `sales_month_info()` in `scripts/build_tracker_data.py`; the app reads `DATA.sales`.
-- Every sales number counts from the start of the sales month to the as-of day: new merchants (first pickup in the sales month), reactivations (no pickup in the previous sales month, pickups since its start, first pickup before the previous sales month), their pickups, delivered parcels, revenue and ASP, the churn base (last sales month's new merchants) and churned (no pickup yet in this sales month). Daily average and run rate use the working days of the sales month (Fridays excluded).
+## Periods: sales month vs calendar month (rule from 1 Dec 2026)
+- **Sales views** (the sales rep screen, its portfolio overview and merchant view, and the sales panels inside the team leader and head views) run on the **sales month M**:
+  - a merchant belongs to M when its **first pickup** (new) or its **return** (reactivation) falls from the **25th of M-1 to the 24th of M**;
+  - its pickups, delivered parcels, revenue and ASP count from the **25th of M-1 to the last day of M**.
+  - Example, November 2026: new / back 25 Oct – 24 Nov, counted 25 Oct – 30 Nov (32 working days). A merchant whose first pickup is on 27 Nov belongs to December (counted 25 Nov – 31 Dec).
+  - The **current** sales month is the one whose 25th-to-24th window holds the as-of day, so **from the 25th on it is the next month** (data to 30 Nov: December, 5 of 32 working days). The month before stays in the Sales month filter and keeps counting to its last day.
+  - Code: `sales_window()` / `sales_month_end()` / `sales_month_info()` in `scripts/build_tracker_data.py`; the app reads `DATA.sales` (`start` .. `end` = counted days, `newFrom` .. `newTo` = first pickup / return days).
+  - Before 1 Dec 2026 the sales month counted only to the 24th.
+- Reactivation = first pickup before the previous sales month, no pickup in the previous sales month (25th of M-2 to the 24th of M-1), back (pickups) from the 25th of M-1 to the 24th of M. Churn base = last sales month's new merchants (first pickup 25th of M-2 to 24th of M-1); churned = no pickup yet in this sales month (25th of M-1 to the as-of day). Daily average and run rate use the working days from the 25th of M-1 to the last day of M (Fridays excluded).
 - Sales views show only New, Reactivations and Churned merchants (last sales month's new merchants that are still active are not listed), no comparison with last month, and Daily / Weekly views only (weeks are 7-day blocks from the 25th). The Daily analysis button is not shown on the sales view. The Customers and Opportunities tabs are hidden in sales mode (their data is by calendar month).
 - Sales targets come from the targets table of the sales month (`SALES_TARGETS_MONTH`); while that month has no rows, the targets of the AM month are used and the sales views say so.
 - **AM views** (and the AM-based cards in the VP, head and team leader views: pickups so far, ASP, retention) keep the **calendar month** (1st to month end). New and reactivated merchants there keep the 25th window of the calendar month and count from the 25th of last month, as before. "Fresh sales pickups" in the VP, head and team leader views follows the sales month.
 
 ## Month filter (home views, from 28 Nov 2026)
 - Every home view (VP, Heads, Team leaders, Sales, AMs) has a **Month** filter: the current month and the 3 months before. Target cards, Activity analysis, Top 10 / Bottom 10, team tables and merchant detail tables all switch to the chosen month. Live, Daily analysis, the portfolio overview and the merchant profile stay on the current month (in a past month the portfolio and profile screens say "Current month only").
-- **AM views** list calendar months (1st to last day). The **Sales** level lists sales months (25th of the month before to the 24th). VP, Heads and Team leaders list calendar months and show which sales month goes with each (for a past month: the sales month with the same name, e.g. October = AM 1–31 Oct + sales 25 Sep – 24 Oct).
+- Every level lists the **month name only** (for example "November 2026").
+  - **AMs, VP, Heads, Team leaders:** calendar months (1st to last day).
+  - **Sales level:** sales months, on the 25th rule above. A past key holds both months of the same name, e.g. October = AM 1–31 Oct + sales new 25 Sep – 24 Oct, counted 25 Sep – 31 Oct.
 - A past month is **closed**: numbers for the whole month; merchants in the portfolio of the AM who owned them **at the end of that month** (`public.businesses_monthly_snapshot`, `snapshot_month` = that month); sales cohorts with the sales owner of the snapshot of the month the sales month ended in (live owner when the snapshot has none); targets from `public.commercial_monthly_targets` of that month (no rows = "no target"); **today's team structure** (who reports to whom).
-- From the 25th on, the current sales month is the next calendar month, so the sales views also get the AM month itself as a closed sales month (key `YYYY-MM-sales`, as of its 24th). Example on 28 Nov: AM views Nov (current), Oct, Sep, Aug; sales views Dec (current), Nov, Oct, Sep.
+- From the 25th on, the current sales month is the next month, so the Sales level also gets the AM month itself as a sales month (key `YYYY-MM-sales`, counted to the as-of day, at most its last day). Example on 1 Dec 2026 (data to 30 Nov): AMs, VP, Heads and Team leaders list November (current), October, September, August; Sales lists December (current), November, October, September.
 - Build: `jobs/refresh_payload.py` step 8 pulls each past month (`sql/pull_roster_history.sql`, `sql/pull_sales_cohorts.sql` with that month's dates, `sql/pull_roster_by_ids.sql`, `sql/pull_prev_window_active.sql`, the targets table) and `scripts/build_history.py` builds `dist/payload-<key>.json` with the same scripts as the current month (`build_tracker_data.py`, `build_derived_data.py`, run with `TT_DATA_DIR=data/history/<key>`). `data/history/index.json` lists the months; `scripts/assemble.py` puts it in `payload.json` as `history`. The app fetches `payload-<key>.json` (next to `payload.json`) the first time a past month is chosen. Set `HISTORY=0` to skip step 8.
 - Month names in labels are worked out at run time from the payload (`CUR_MONTH_NAME`, `PREV_MONTH_NAME`, `CUR_MTD` in `src/tracker.jsx`), so one build of the code serves every month.
+
+## Pickups so far vs Total pickups (leadership views, rule from 1 Dec 2026)
+- "Pickups so far" (Pickups section) and "Total pickups" (Activity analysis) are the same number, in every view.
+- VP: every business. The VP pool = the AM portfolios + every other business that picked up this month: Box, No segment, Other segments and "No AM" (merchants in the five segments whose AM is empty or not an AM of the roster). New and reactivated merchants count from the 25th of last month, so the VP total can be a little above the company's calendar-month total (30 Nov: 4,977,781 vs 4,969,251).
+- Head and team leader: the merchants of the AMs of the team plus the new, reactivated and last-month-new merchants of the team's sales reps.
+- AM and sales rep: their own merchants.
+- Past months: the history roster holds only the AM pool, so a past month's VP total does not yet include the merchants outside it.
+
+## Cards and info icons (from 1 Dec 2026)
+A card shows its label, its value (and a progress bar where there is one). Every other text that belonged to the card (target, share of merchants, previous period, "provisional", "no target") is in the card's info icon, in bold, above the explanation.
+
+## Check a business (sales view)
+- Source: `public.businesses` (id, name, website) and `mart.v_merchant_daily_wide` (last pickup = the last day with ecomm + fulfillment + box pickups > 0).
+- Assigned = `account_manager_name` or `sales_manager_name` is set (not empty, not 'None'). The search shows only "Assigned" for these; the file holds no last pickup day for them.
+- Search: business ID, any part of the name or of the website (lower case; https://, www. and a last / are ignored), 3 characters or more; an exact ID comes first; at most 20 rows.
+- 30 Nov 2026: 284,016 businesses, 6,242 assigned.
 
 ## ASP (all views)
 

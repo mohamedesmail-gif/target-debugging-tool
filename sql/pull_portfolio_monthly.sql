@@ -16,10 +16,9 @@ owner AS (   -- same pool as sql/pull_roster_packs.sql: the AM portfolios, then 
   SELECT bz.business_id, bz.am AS account_manager FROM bz LEFT JOIN seg ON seg.business_id = bz.business_id
   WHERE bz.am IN (__AM_LIST__) AND (seg.segment IS NULL OR seg.segment IN ('Key-Account','Growth-Fashion','Growth-Cosmetics','Growth-General-Trade','Startups'))
   UNION ALL
-  SELECT c.business_id, CASE WHEN seg.segment = 'Box' THEN 'VP · Box' WHEN seg.segment IS NULL OR seg.segment = 'Non' THEN 'VP · No segment' ELSE 'VP · Other segments' END
+  SELECT c.business_id, CASE WHEN seg.segment = 'Box' THEN 'VP · Box' WHEN seg.segment IS NULL OR seg.segment = 'Non' THEN 'VP · No segment' WHEN seg.segment IN ('Key-Account','Growth-Fashion','Growth-Cosmetics','Growth-General-Trade','Startups') THEN 'VP · No AM' ELSE 'VP · Other segments' END
   FROM cur c LEFT JOIN bz ON bz.business_id = c.business_id LEFT JOIN seg ON seg.business_id = c.business_id
-  WHERE (seg.segment IS NULL OR seg.segment NOT IN ('Key-Account','Growth-Fashion','Growth-Cosmetics','Growth-General-Trade','Startups'))
-    AND NOT (NVL(bz.am, '') IN (__AM_LIST__) AND seg.segment IS NULL)),
+  WHERE NOT (NVL(bz.am, '') IN (__AM_LIST__) AND (seg.segment IS NULL OR seg.segment IN ('Key-Account','Growth-Fashion','Growth-Cosmetics','Growth-General-Trade','Startups')))),   -- = not in the AM portfolios above
 months AS (SELECT date AS d FROM mart.v_bosta_calendar WHERE EXTRACT(day FROM date) = 1 AND date BETWEEN DATE '2026-01-01' AND DATE '__CUR0__'),
 am_m AS (SELECT o.account_manager, m.d,
        ROUND(SUM(NVL(w.ecomm_pickups,0)))::bigint AS c0,

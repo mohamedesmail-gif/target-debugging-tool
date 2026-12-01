@@ -29,11 +29,18 @@ def new_window(asof_d):
     return d25(y, m - 2), d25(y, m - 1), d25(y, m)
 
 def sales_window(asof_d):
-    """Sales month (sales views): from the 25th of the previous month to the 24th of this month. From the 25th on, the sales month is the
-    next calendar month (28 Nov -> December = 25 Nov to 24 Dec). Returns (previous sales month start, this sales month start, next sales month start).
-    The AM views keep the calendar month (new_window above decides which merchants are new or reactivated there)."""
+    """Sales month M (sales views, rule from 1 Dec 2026). A merchant belongs to M when its first pickup (new) or its return (reactivation)
+    falls from the 25th of M-1 up to (not including) the 25th of M; its numbers count from the 25th of M-1 to the LAST DAY of M
+    (sales_month_end). The CURRENT sales month is the one whose 25th-to-24th window holds the as-of day, so from the 25th on it is the next
+    calendar month (30 Nov -> December: new from 25 Nov to 24 Dec, counted 25 Nov to 31 Dec). The month before (November: new 25 Oct - 24 Nov,
+    counted to 30 Nov) is then shown as a past sales month. Returns (previous cohort start, this cohort start, this cohort end exclusive)."""
     nxt = asof_d.replace(day=28) + datetime.timedelta(days=4)      # a day in the next calendar month
     return new_window(nxt.replace(day=1)) if asof_d.day >= 25 else new_window(asof_d)
+
+def sales_month_end(cohort_end):
+    """Last day a sales month counts pickups: the last day of the calendar month its cohort ends in (cohort_end = the 25th, exclusive)."""
+    d = cohort_end - datetime.timedelta(days=1)
+    return (d.replace(day=28) + datetime.timedelta(days=4)).replace(day=1) - datetime.timedelta(days=1)
 
 def working_days(d0, d1):
     """Working days from d0 to d1, both included (Fridays excluded)."""
@@ -41,13 +48,17 @@ def working_days(d0, d1):
 
 def sales_month_info(asof_d, sales_asof=None):
     """Dates and working days of the sales month that holds the as-of day (used by every sales view).
-    sales_asof: the last day with sales numbers (a past sales month is complete: its 24th)."""
-    spw0, sw0, sw1 = sales_window(sales_asof or asof_d)          # a past month's payload passes its sales month's 24th (SALES_ASOF)
-    if sales_asof: asof_d = min(sales_asof, sw1 - datetime.timedelta(days=1))
-    label = (sw1 - datetime.timedelta(days=1)).strftime('%B %Y')
-    return dict(label=label, start=str(sw0), end=str(sw1 - datetime.timedelta(days=1)), prevStart=str(spw0), prevEnd=str(sw0 - datetime.timedelta(days=1)),
-                prevLabel=(sw0 - datetime.timedelta(days=1)).strftime('%B %Y'),
-                wdElapsed=working_days(sw0, asof_d), wdFull=working_days(sw0, sw1 - datetime.timedelta(days=1)))
+    sales_asof: a past sales month (SALES_ASOF): the last day with its numbers; the sales month is the calendar month of that day (its last
+    day when complete, or the as-of day when the month is still counting, e.g. November seen on 27 Nov).
+    start .. end = the days the numbers count (25th of M-1 to the last day of M); newFrom .. newTo = the days a first pickup or a return must
+    fall in (25th of M-1 to the 24th of M); prevStart .. prevEnd = last sales month's new-merchant days (the churn base, the reactivation gap)."""
+    spw0, sw0, sw1 = new_window(sales_asof) if sales_asof else sales_window(asof_d)
+    end = sales_month_end(sw1)
+    if sales_asof: asof_d = min(sales_asof, end)
+    day = datetime.timedelta(days=1)
+    return dict(label=end.strftime('%B %Y'), start=str(sw0), end=str(end), newFrom=str(sw0), newTo=str(sw1 - day),
+                prevStart=str(spw0), prevEnd=str(sw0 - day), prevLabel=(sw0 - day).strftime('%B %Y'),
+                wdElapsed=working_days(sw0, asof_d), wdFull=working_days(sw0, end))
 
 _pwa = DATA / 'prev_window_active.json'                              # sql/pull_prev_window_active.sql
 PREV_WIN_ACTIVE = set(json.load(open(_pwa))) if _pwa.exists() else set()
@@ -55,7 +66,9 @@ _srf = DATA / 'sales_rows_fp.json'                                   # owner of 
 SALES_OF = {r[2]: r[1] for r in json.load(open(_srf))} if _srf.exists() else {}
 SALES_TEAM = {x['name']: x['team'] for x in ORG_SALES}
 MONTH_KEYS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
-VP_GROUP = lambda seg: 'Box' if seg == 'Box' else 'No segment' if seg in (None, '', 'Non') else 'Other segments'
+FIVE_SEGS = ('Key-Account', 'Growth-Fashion', 'Growth-Cosmetics', 'Growth-General-Trade', 'Startups')
+# VP-only groups: Box, no segment, the five segments with no AM of the targets table ("No AM"), any other segment
+VP_GROUP = lambda seg: 'Box' if seg == 'Box' else 'No segment' if seg in (None, '', 'Non') else 'No AM' if seg in FIVE_SEGS else 'Other segments'
 
 def build(asof, elapsed, full, month, rows):
     asof_d = datetime.date.fromisoformat(asof); cur0 = asof_d.replace(day=1)
@@ -89,6 +102,7 @@ def build(asof, elapsed, full, month, rows):
                  prevFull=monthly[months[-1]] if months else 0, prevPicked=prevP, prev2Picked=prev2P,
                  reactivated=is_react, lastActivity=la)
         if is_new or is_react: m.update(mtdMonth=mtd, preNew=pre, wdMeasured=wd)   # this month only / the 25th .. end of last month / working days in the average
+        if scope == 'vp' and bid in SALES_OF: scope = 'sales'           # a sales rep's merchant outside the AM portfolios stays with its sales rep
         if scope == 'vp':
             m['seg'] = VP_GROUP(seg); m['am'] = am or ''
             extra.setdefault(m['seg'], []).append(m)

@@ -49,7 +49,9 @@ function orgScore(kind, ent) {
   const churnTarget = isSales ? t.churn : g.churnW ? g.churnWT / g.churnW : null;
   const freshTarget = kind === "vp" ? g.newTarget : t.fresh != null ? t.fresh : null;
   return {
-    pickups: { actual: isSales ? g.newPicked : g.pickups, target: pickTarget },
+    // pickups so far: a sales rep = its new pickups; the VP, a head, a team leader = every merchant of the view (leadScopeRows in m8_lead.jsx),
+    // so it equals "Total pickups" of Activity analysis; an AM = its portfolio
+    pickups: { actual: isSales ? g.newPicked : kind === "vp" || kind === "head" || kind === "tl" ? leadScopePicked(kind, ent) : g.pickups, target: pickTarget },
     asp: { actual: aspActual, target: aspTarget, base: isSales ? g.newDelivered : g.aspDen },
     fresh: isSales || kind === "am" ? null : { actual: g.newPicked, target: freshTarget },
     salesOnly,
@@ -69,9 +71,8 @@ function orgPaceColor(ach) { return ach >= ORG_PACE ? COLORS.teal : COLORS.coral
 function OrgCard({ label, info, value, sub, accent, children }) {
   return (
     <div style={{ ...UI.tile }}>
-      <KpiHead label={label} info={info} />
+      <KpiHead label={label} info={cardTip(info, sub)} />
       <div style={{ ...UI.kpi, color: accent || COLORS.text }}>{value}</div>
-      {sub && <div style={{ marginTop: 6, fontSize: 12, color: COLORS.textMuted }}>{sub}</div>}
       {children}
     </div>
   );
@@ -79,12 +80,12 @@ function OrgCard({ label, info, value, sub, accent, children }) {
 const AM_PERIOD = NEW_DM(DATA.asOf.slice(0, 8) + "01") + " – " + NEW_DM(DATA.asOf);
 const ORG_INFO = {
   pickups: "Portfolio pickups this calendar month so far (" + AM_PERIOD + ") vs the monthly target. New and reactivated merchants count from the 25th of last month. Green = ahead of the share of the month already worked (" + ORG.wdElapsed + " of " + DATA.wdFull + " working days), red = behind.",
-  newPickups: "Pickups of this sales rep's new merchants and reactivations in the sales month (" + SALES_PERIOD + "). New = first pickup in the sales month (public.businesses.firstpickuppickedupat) with this sales rep as owner. Reactivation = active before, no pickup in the previous sales month (" + SALES_PREV_PERIOD + ") and pickups again since " + NEW_DM(SALES_M.start || DATA.newFrom) + ". All their numbers count from the start of the sales month." + (SALES_TARGETS_NOTE ? " Target: " + SALES_TARGETS_NOTE + "." : ""),
+  newPickups: "Pickups of this sales rep's new merchants and reactivations in the sales month (" + SALES_PERIOD + "). New = first pickup " + SALES_NEW_PERIOD + " (public.businesses.firstpickuppickedupat) with this sales rep as owner. Reactivation = active before, no pickup " + SALES_PREV_PERIOD + " and back " + SALES_NEW_PERIOD + ". All their numbers count from " + SALES_PERIOD + " (to the end of the month)." + (SALES_TARGETS_NOTE ? " Target: " + SALES_TARGETS_NOTE + "." : ""),
   fresh: "Pickups of the new merchants and reactivations of the sales reps in this team, in the sales month (" + SALES_PERIOD + "): the 'Fresh Sales Target' in the sheet." + (SALES_TARGETS_NOTE ? " Target: " + SALES_TARGETS_NOTE + "." : ""),
   asp: "ASP = delivery revenue ÷ delivered parcels, this calendar month so far (" + AM_PERIOD + "; new and reactivated merchants from the 25th of last month). The target is taken straight from the sheet, with no growth percentage. Green = at or above target.",
   aspFresh: "ASP of this sales rep's new merchants and reactivations in the sales month (" + SALES_PERIOD + "): delivery revenue ÷ delivered parcels. Target from the sheet." + (SALES_TARGETS_NOTE ? " " + SALES_TARGETS_NOTE + "." : ""),
   retention: "Share of the merchants active last month (any pickup) that already have a pickup this month. Provisional: many simply haven't picked up yet, so the figure rises through the month. Target = minimum retention from the sheet.",
-  churn: "Of last sales month's new merchants of these sales reps (first pickup " + SALES_PREV_PERIOD + "), the share with no pickup yet in this sales month (since " + NEW_DM(SALES_M.start || DATA.newFrom) + "). Provisional until the sales month ends. Target = maximum churn: for Growth and Key sales the sheet's 'Churn%' column (0.81–0.86) is read as RETENTION, so max churn = 1 minus it (14–19%); the Startups unlabelled 0.25 is max churn 25%.",
+  churn: "Of last sales month's new merchants of these sales reps (first pickup " + SALES_PREV_PERIOD + "), the share with no pickup yet in this sales month (" + SALES_PERIOD + "). Provisional until " + NEW_DM(SALES_M.end || DATA.newTo) + ". Target = maximum churn: for Growth and Key sales the sheet's 'Churn%' column (0.81–0.86) is read as RETENTION, so max churn = 1 minus it (14–19%); the Startups unlabelled 0.25 is max churn 25%.",
 };
 
 function OrgScoreCards({ sc, kind, skipPickups }) {
@@ -97,7 +98,7 @@ function OrgScoreCards({ sc, kind, skipPickups }) {
         sub={p.target ? `${orgPct(pAch)} of ${fmt(p.target)} target` : "no target"}>{pAch != null && <OrgBar pct={pAch} color={orgPaceColor(pAch)} />}</OrgCard>)}
       <OrgCard label={isSales ? "ASP (fresh sales)" : "ASP"} info={isSales ? ORG_INFO.aspFresh : kind === "vp" ? ORG_INFO.asp + " The sheet has no ASP target for the VP: it is the average of the AMs' ASP targets, each weighted by that AM's pickups target (the same average the heads' targets give, within 0.03)." : ORG_INFO.asp} value={a.actual == null ? "—" : fmt(a.actual, 1)}
         accent={a.actual != null && a.target ? (a.actual >= a.target ? COLORS.teal : COLORS.coral) : undefined} sub={a.target ? `target ${fmt(a.target, 1)} · ${a.actual != null ? (a.actual >= a.target ? "+" : "") + fmt(a.actual - a.target, 1) : "—"}${isSales ? " · " + fmt(a.base) + " delivered" : ""}` : "no target"} />
-      {kind === "sales" && <OrgCard label="Reactivations" info={"Merchants of this sales rep (owner in public.businesses) that were " + "active before, with no pickup in the previous 25th-to-25th month (the 25th of two months ago to the 24th of last month) and pickups again since the 25th of last month; their numbers count from the 25th of last month." + " Their pickups, delivered parcels and revenue count in the new pickups and the ASP."} value={fmt(sc.g.reactMerchants)} sub={fmt(sc.g.reactPicked) + " pickups, part of the new pickups"} accent={COLORS.chart} />}
+      {kind === "sales" && <OrgCard label="Reactivations" info={"Merchants of this sales rep (owner in public.businesses) that were " + "active before, with no pickup " + SALES_PREV_PERIOD + " and back " + SALES_NEW_PERIOD + " (a merchant back from the 25th on belongs to the next sales month); their numbers count " + SALES_PERIOD + "." + " Their pickups, delivered parcels and revenue count in the new pickups and the ASP."} value={fmt(sc.g.reactMerchants)} sub={fmt(sc.g.reactPicked) + " pickups, part of the new pickups"} accent={COLORS.chart} />}
       {kind === "sales" && <OrgCard label="New accounts (MTD)" info={"Merchants with a " + NEW_RULE + " and who have this sales rep as owner (the accounts behind the new pickups)."} value={fmt(sc.g.newMerchants)} sub={NEW_PHRASE} />}
       {f && <OrgCard label="Fresh sales (new pickups)" info={ORG_INFO.fresh} value={fmt(f.actual)} accent={f.target ? orgPaceColor(f.actual / f.target) : undefined} sub={f.target ? `${orgPct(f.actual / f.target)} of ${fmt(f.target)} target` : "no target"}>{f.target ? <OrgBar pct={f.actual / f.target} color={orgPaceColor(f.actual / f.target)} /> : null}</OrgCard>}
       {r && <OrgCard label="Retention (portfolios)" info={ORG_INFO.retention} value={orgPct(r.actual)} sub={<span>{r.target != null ? `target ≥ ${orgPct(r.target)}${r.implied ? " (implied)" : ""}` : "no target"} · {fmt(r.base)} merchants · <em>provisional</em></span>} />}
@@ -151,14 +152,12 @@ function BrandMark() {
   return <span aria-hidden="true" style={{ width: 30, height: 30, borderRadius: 10, background: COLORS.brand, color: "#fff", display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><Target size={17} strokeWidth={2} /></span>;
 }
 // ---------- Month filter (home views): the current month and the 3 months before ----------
-// AM views list calendar months (1st to last day); the Sales level lists sales months (25th to 24th); VP, heads and team leaders list the
-// calendar month and say which sales month goes with it. A past month is a closed month: owners at the end of that month, today's team structure.
+// Every level lists the month name only (e.g. "November 2026"). AM, VP, heads and team leaders: calendar months (1st to last day).
+// Sales level: sales months (new from the 25th of the month before to the 24th, counted to the last day); from the 25th on the current sales
+// month is the next month. A past month: owners at the end of that month, today's team structure.
 function monthOptions(current) {
   const salesSide = current === "sales";
-  return MONTH_LIST.filter((e) => (salesSide ? e.sales : e.am)).map((e) => ({
-    key: e.key,
-    label: salesSide ? e.sales : e.am + (current !== "am" && e.sales && e.sales !== e.am ? " · sales " + e.sales : ""),
-  }));
+  return MONTH_LIST.filter((e) => (salesSide ? e.sales : e.am)).map((e) => ({ key: e.key, label: salesSide ? e.sales : e.am }));
 }
 function MonthPicker({ current }) {
   const opts = monthOptions(current);
@@ -170,7 +169,7 @@ function MonthPicker({ current }) {
       <select data-testid="month-select" aria-label="Month" value={opts.some((o) => o.key === MONTH_KEY) ? MONTH_KEY : "cur"} onChange={(e) => MONTH_SET(e.target.value)} style={{ ...UI.input, fontWeight: 600, cursor: "pointer" }}>
         {opts.map((o) => <option key={o.key} value={o.key}>{o.label}{o.key === "cur" ? " (current)" : ""}</option>)}
       </select>
-      <InfoTip text="See the home view of an earlier month (up to 3 months back). AM views use the calendar month (1st to last day); the Sales level uses the sales month (25th of the month before to the 24th). A past month is closed: numbers for the whole month, merchants with the owner they had at the end of that month, targets from the targets table of that month ('no target' when the table has none), today's team structure. Live, Daily analysis, the portfolio overview and the merchant profile always show the current month." />
+      <InfoTip text="See the home view of an earlier month (up to 3 months back). AM, VP, Heads and Team leaders use the calendar month (1st to last day). The Sales level uses the sales month: new merchants and reactivations from the 25th of the month before to the 24th, their numbers counted to the last day of the month; from the 25th on the current sales month is the next month. A past month is closed: numbers for the whole month, merchants with the owner they had at the end of that month, targets from the targets table of that month ('no target' when the table has none), today's team structure. Live, Daily analysis, the portfolio overview and the merchant profile always show the current month." />
     </label>
   );
 }
@@ -178,7 +177,8 @@ function HistoryBanner({ current }) {
   if (!IS_HISTORY) return null;
   const e = MONTH_LIST.find((x) => x.key === MONTH_KEY) || {};
   const salesSide = current === "sales";
-  const text = salesSide ? "Closed sales month " + (e.sales || SALES_M.label) + ": " + SALES_PERIOD + "."
+  const running = salesSide && SALES_M.end && DATA.asOf < SALES_M.end;   // a sales month seen before its last day (e.g. November on 27 Nov)
+  const text = salesSide ? (running ? "Sales month " : "Closed sales month ") + (e.sales || SALES_M.label) + ": new " + SALES_NEW_PERIOD + ", counted " + SALES_PERIOD + (running ? " (data to " + NEW_DM(DATA.asOf) + ")" : "") + "."
     : "Closed month " + (e.am || DATA.month) + ": " + AM_PERIOD + (current !== "am" ? " · sales month " + SALES_PERIOD : "") + ".";
   return (
     <div data-testid="history-banner" role="status" style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", margin: "-8px 0 16px", padding: "9px 14px", borderRadius: 12, background: COLORS.panel, border: `1px solid ${COLORS.panelBorder}`, fontSize: 12.5, color: COLORS.text }}>
@@ -236,6 +236,72 @@ function LevelBar({ nav, current }) {
 function OrgCrumbs({ items }) {
   return <nav aria-label="Breadcrumb" style={{ fontSize: 12, color: COLORS.textMuted, marginBottom: 8, display: "flex", alignItems: "center", flexWrap: "wrap", gap: 4 }}>{items.map((it, i) => (<span key={i} style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>{i > 0 && <ChevronRight size={13} strokeWidth={1.75} color={COLORS.icon} aria-hidden="true" />}{it.onClick ? <span role="link" tabIndex={0} onClick={it.onClick} onKeyDown={(ev) => { if (ev.key === "Enter") it.onClick(); }} style={{ color: COLORS.navy, fontWeight: 500, cursor: "pointer" }}>{it.label}</span> : <strong style={{ color: COLORS.text, fontWeight: 600 }}>{it.label}</strong>}</span>))}</nav>;
 }
+// ---------- sales view: check a business before approaching it ----------
+// Data: dist/biz_lookup.json (scripts/build_biz_lookup.py, from sql/pull_business_lookup.sql): every business of public.businesses with its
+// id, name, website, last pickup day (mart.v_merchant_daily_wide) and whether an AM or a sales rep is set on it. Loaded once, on the first search:
+// inline in the offline file (payload.bizLookupB64, gzip + base64), otherwise fetched from biz_lookup.json next to payload.json.
+let BIZ = null, BIZ_P = null;
+function bizLoad() {
+  if (BIZ) return Promise.resolve(BIZ);
+  if (!BIZ_P) BIZ_P = (async () => {
+    const j = __P.bizLookupB64 ? JSON.parse(await mpInflate(__P.bizLookupB64))
+      : await fetch(__P.bizUrl || "biz_lookup.json", { credentials: "same-origin" }).then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); });
+    const lines = j.rows ? j.rows.split("\n") : [];
+    const keys = lines.map((l) => { const f = l.split("~"); return (f[0] + "\u0001" + f[1] + "\u0001" + f[2]).toLowerCase(); });   // what the search looks in: id, name, website
+    BIZ = { asOf: j.asOf, lines, keys }; return BIZ;
+  })().catch((e) => { BIZ_P = null; throw e; });
+  return BIZ_P;
+}
+const BIZ_MIN = 3, BIZ_MAX = 20;
+// q: a business id, part of a name, or a website (https://, www. and a trailing / are ignored). An exact id comes first.
+function bizSearch(B, q) {
+  const t = q.trim().toLowerCase().replace(/^(https?:\/\/)?(www\.)?/, "").replace(/\/+$/, "");
+  if (t.length < BIZ_MIN) return { t, hits: [], total: 0 };
+  const hits = []; let total = 0;
+  for (let i = 0; i < B.keys.length; i++) {
+    const k = B.keys[i]; if (k.indexOf(t) < 0) continue;
+    total++;
+    const exact = k.slice(0, k.indexOf("\u0001")) === t;
+    if (exact) hits.unshift(i); else if (hits.length < BIZ_MAX) hits.push(i);
+  }
+  const rows = hits.slice(0, BIZ_MAX).map((i) => { const f = B.lines[i].split("~"); return { id: f[0], name: f[1], lp: f[3], assigned: f[4] === "1" }; });
+  return { t, hits: rows, total };
+}
+function BizSearch() {
+  const [q, setQ] = useState("");
+  const [B, setB] = useState(BIZ);
+  const [err, setErr] = useState(null);
+  const load = () => { if (!B && !err) bizLoad().then(setB).catch((e) => setErr(String(e.message || e))); };
+  const res = B && q ? bizSearch(B, q) : null;
+  const th = { padding: "7px 10px", textAlign: "left", fontSize: 11.5, color: COLORS.textMuted, fontWeight: 600, whiteSpace: "nowrap" };
+  const td = { padding: "7px 10px", fontSize: 12.5, borderTop: `1px solid ${COLORS.panelBorder}` };
+  return (
+    <div data-testid="biz-search" style={{ ...UI.card, padding: "14px 16px", marginBottom: 18 }}>
+      <div style={{ ...UI.label, display: "flex", alignItems: "center", marginBottom: 8 }}>Check a business<InfoTip text={"Search every business in public.businesses by business ID, name or website (at least " + BIZ_MIN + " characters). A business with no account manager and no sales rep shows its ID, name and last pickup day (the last day with at least one pickup in mart.v_merchant_daily_wide). A business that already has an account manager or a sales rep shows only 'Assigned'." + (B && B.asOf ? " Data as of " + B.asOf + "." : "")} /></div>
+      <div style={{ position: "relative", maxWidth: 460 }}>
+        <Search size={15} strokeWidth={1.75} aria-hidden="true" style={{ position: "absolute", left: 10, top: 10, color: COLORS.icon }} />
+        <input value={q} onFocus={load} onChange={(e) => { setQ(e.target.value); load(); }} placeholder="Business ID, name or website" aria-label="Search a business by ID, name or website"
+          style={{ width: "100%", boxSizing: "border-box", padding: "8px 32px 8px 32px", borderRadius: THEME.radius.input, border: `1px solid ${COLORS.panelBorder2}`, background: COLORS.panel, color: COLORS.text, fontSize: 13.5 }} />
+        {q && <button aria-label="Clear the search" onClick={() => setQ("")} style={{ position: "absolute", right: 6, top: 6, border: "none", background: "none", color: COLORS.icon, cursor: "pointer", padding: 2 }}><X size={15} strokeWidth={1.75} aria-hidden="true" /></button>}
+      </div>
+      {err && <div role="alert" style={{ marginTop: 10, fontSize: 12.5, color: COLORS.coral }}>Could not load the business list ({err}).</div>}
+      {!err && q && !B && <div role="status" style={{ marginTop: 10, fontSize: 12.5, color: COLORS.textMuted }}>Loading the business list…</div>}
+      {res && res.t.length < BIZ_MIN && <div style={{ marginTop: 10, fontSize: 12.5, color: COLORS.textMuted }}>Type at least {BIZ_MIN} characters.</div>}
+      {res && res.t.length >= BIZ_MIN && !res.total && <div style={{ marginTop: 10, fontSize: 12.5, color: COLORS.textMuted }}>No business matches “{q.trim()}”.</div>}
+      {res && res.total > 0 && (
+        <div style={{ marginTop: 10, overflowX: "auto" }}>
+          <table data-testid="biz-results" style={{ borderCollapse: "collapse", width: "100%", minWidth: 420 }}>
+            <thead><tr><th style={th}>Business ID</th><th style={th}>Name</th><th style={th}>Last pickup</th></tr></thead>
+            <tbody>{res.hits.map((r) => r.assigned
+              ? <tr key={r.id}><td style={td} colSpan={3}><span style={{ display: "inline-block", background: COLORS.slateDim, color: COLORS.textMuted, borderRadius: 999, padding: "2px 10px", fontSize: 12, fontWeight: 600 }}>Assigned</span></td></tr>
+              : <tr key={r.id}><td style={{ ...td, fontFamily: THEME.font, whiteSpace: "nowrap" }}>{r.id}</td><td style={td}>{r.name || "—"}</td><td style={{ ...td, whiteSpace: "nowrap" }}>{r.lp || "No pickup yet"}</td></tr>)}</tbody>
+          </table>
+          {res.total > res.hits.length && <div style={{ marginTop: 6, fontSize: 12, color: COLORS.textFaint }}>{fmt(res.total)} matches, showing the first {res.hits.length}. Type more to narrow the list.</div>}
+        </div>
+      )}
+    </div>
+  );
+}
 function OrgShell({ nav, current, children }) {
   return (
     <div style={{ background: COLORS.bg, color: COLORS.text, fontFamily: THEME.font, minHeight: "100%" }} className="tt-shell">
@@ -265,7 +331,8 @@ function SalesScreen({ nav }) {
   const [openId, setOpenId] = useState(null);
   const [pfOpen, setPfOpen] = useState(false);
   const [profM, setProfM] = useState(null); // merchant profile opened from the table (same as the AM view)
-  // Sales month rules: every number runs from the start of the sales month (the 25th) to the as-of day; no comparison with last month;
+  // Sales month rules: new / back from the 25th of last month to the 24th; every number runs from the 25th to the as-of day (at most the month end);
+  // no comparison with last month;
   // merchants are only New, Reactivations and Churned (last sales month's new merchants with no pickup yet this sales month).
   const sc = orgScore("sales", s), g = sc.g;
   const p = sc.pickups, a = sc.asp, ch = sc.churn;
@@ -319,12 +386,13 @@ function SalesScreen({ nav }) {
         <button onClick={() => setPfOpen(true)} style={{ ...UI.btn, color: COLORS.navy }}>Portfolio overview<ArrowRight size={15} strokeWidth={1.75} aria-hidden="true" /></button>
       </div>
       <div data-testid="sales-period" style={{ color: COLORS.textMuted, fontSize: 13, margin: "6px 0 18px" }}>sales · {s.team} · sales month {SALES_M.label} ({SALES_PERIOD}, {el} of {full} working days) · {all.length} merchants (new, reactivations and churned from last sales month's new) · data as of {DATA.asOf}{SALES_TARGETS_NOTE ? " · " + SALES_TARGETS_NOTE : ""}</div>
+      <BizSearch />
       <AchievementBar pct={goal ? ofTarget * 100 : null} detail={goal ? fmt(pk) + " of " + fmt(goal) + " new pickups" : fmt(pk) + " new pickups"} />
       <TargetSections sc={sc} kind="sales" ent={s} over={{ actual: pk, target: goal, avgDaily, projected: run, projPct: runPct, needDaily: goal / full }} />
       <SectionLabel>Merchants &middot; new, reactivations and churned (adds up to {all.length})</SectionLabel>
       <div className="tt-kpis" style={{ ...UI.card, display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 160px), 1fr))", gap: 12, marginBottom: 22 }}>
-        {[["New", "New", COLORS.purple, SALES_NEW_PHRASE, "Merchants whose first pickup is in this sales month (" + SALES_PERIOD + ") and who have this sales rep as owner.", nNew],
-          ["Reactivations", "Reactivation", COLORS.chart, "back since " + NEW_DM(SALES_M.start), "Merchants of this sales rep that were active before, with no pickup in the previous sales month (" + SALES_PREV_PERIOD + ") and pickups again since " + NEW_DM(SALES_M.start) + ". Their numbers count in the new pickups and the ASP.", nReact],
+        {[["New", "New", COLORS.purple, SALES_NEW_PHRASE, "Merchants whose first pickup is " + SALES_NEW_PERIOD + " and who have this sales rep as owner. Their numbers count " + SALES_PERIOD + ".", nNew],
+          ["Reactivations", "Reactivation", COLORS.chart, "back " + SALES_NEW_PERIOD, "Merchants of this sales rep that were active before, with no pickup in the previous sales month (" + SALES_PREV_PERIOD + ") and back " + SALES_NEW_PERIOD + ". Their numbers count " + SALES_PERIOD + ", in the new pickups and the ASP.", nReact],
           ["Churned", "Churned", COLORS.slate, "last sales month's new, no pickup yet", "Merchants that were new in the previous sales month (first pickup " + SALES_PREV_PERIOD + ") and have no pickup yet in this sales month. Provisional until " + NEW_DM(SALES_M.end) + ".", nChurn]].map(([l, k, c, sub, info, n]) => (
           <StatCard key={k} info={info} label={l} value={n} sub={fmt((n / (all.length || 1)) * 100, 0) + "% of merchants · " + sub} accent={c} />
         ))}
@@ -387,7 +455,7 @@ function SalesScreen({ nav }) {
       )}
       <div style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 12, color: COLORS.textFaint, padding: "10px 4px", lineHeight: 1.5 }}>
         <Info size={14} style={{ marginTop: 2, flexShrink: 0 }} />
-        <span>Sales month {SALES_M.label}: {SALES_PERIOD}. Every number counts from {NEW_DM(SALES_M.start)} to {NEW_DM(DATA.asOf < SALES_M.end ? DATA.asOf : SALES_M.end)} ({el} of {full} working days, Fridays excluded); there is no comparison with last month. Churned = new in the previous sales month ({SALES_PREV_PERIOD}) with no pickup yet in this one (provisional). Run rate = sales-month pickups + avg daily &times; the remaining working days of the sales month ({rem}).</span>
+        <span>Sales month {SALES_M.label}: new merchants and reactivations with a first pickup or a return {SALES_NEW_PERIOD}; every number counts from {NEW_DM(SALES_M.start)} to {NEW_DM(DATA.asOf < SALES_M.end ? DATA.asOf : SALES_M.end)} ({el} of {full} working days, Fridays excluded); there is no comparison with last month. Churned = new in the previous sales month ({SALES_PREV_PERIOD}) with no pickup yet in this one (provisional). Run rate = sales-month pickups + avg daily &times; the remaining working days of the sales month ({rem}).</span>
       </div>
     </OrgShell>
   );

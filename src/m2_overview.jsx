@@ -7,7 +7,7 @@ const MP_RANGE_MIN = "2026-01-01", MP_RANGE_MAX = DATA.asOf;
 function mpShortDate(d) { return MP_MON3[Number(d.slice(5, 7)) - 1] + " " + Number(d.slice(8, 10)); }
 function mpMonthStart(m) { return m + "-01"; }
 function mpMonthEnd(m) { const [y, mo] = m.split("-").map(Number); return m + "-" + String(new Date(Date.UTC(y, mo, 0)).getUTCDate()).padStart(2, "0"); }
-// ---- period mode: "calendar" (AM views: calendar months) or "sales" (sales views: the sales month, 25th to 24th, no comparison with last month,
+// ---- period mode: "calendar" (AM views: calendar months) or "sales" (sales views: the sales month, 25th of last month to the month end, no comparison with last month,
 // Daily and Weekly only). mpSetPeriod runs right after a profile / portfolio is loaded and trims the loaded data to the sales month.
 let MP_PERIOD = "calendar";
 let MP_CM_MIN_DOM = 0;     // sales mode: first day of the month kept in the current-month detail (parcel issues, tickets, failed attempts)

@@ -63,6 +63,38 @@ await search(theirs); await pickFirst();
 await waitFor(() => txt().includes('Merchant data'), 8000); await pickPlan();
 await waitFor(() => txt().includes('GM2'), 8000);
 check('VP: summary has cost and GM2 columns, P&L, ASP bridge, EGP per order, price plan, customer colour', ['GM2 %', 'Profit and loss', 'ASP bridge', 'EGP per order', 'Price plan', 'Customer colour', 'New price plan', 'Merchant data'].every((t) => txt().includes(t)), 'text has ' + txt().length);
+// P&L: every line of the Merchant Pricing Simulator, and the lines add up (read from the page, per column)
+{ const pnl = () => byTid('sim-pnl') && byTid('sim-pnl').closest('div').parentElement;
+  const showAll = Array.from(pnl().querySelectorAll('button')).find((b) => b.textContent === 'Show every line'); click(showAll); await sleep(150);
+  const rowsOf = () => { const o = {}; Array.from(pnl().querySelectorAll('tr[data-pl-row]')).forEach((tr) => { let k = tr.getAttribute('data-pl-row'), g = tr.getAttribute('data-pl-grp'); if (g === 'cost' || (g === 'ship' && k !== 'Drop-off zone fees')) k = g + ':' + k; o[k] = Array.from(tr.querySelectorAll('td')).slice(1).map((td) => td.textContent.trim()); }); return o; };   // 'Packaging materials' and 'Cash collection' are both revenue and cost lines: cost lines are 'cost:<label>', order types 'ship:<label>'
+  const R = rowsOf(), n = (t) => (t === '—' ? null : Number(t.replace(/[−]/g, '-').replace(/[^0-9.-]/g, '')));
+  const COST = ['First mile', 'Middle mile', 'Last mile, fixed', 'Last mile, variable', 'Hub', 'Communication', 'Reverse (returns)', 'Cash collection', 'Packaging materials', 'Compensation'].map((x) => 'cost:' + x);
+  const need = ['Orders', 'Delivered orders', 'Returned orders (RTO)', 'Delivery rate (delivered ÷ orders)', 'Total revenue', 'Shipping fee, before discounts', 'Drop-off zone fees', 'Bundles & discounts', 'Bundle sales', 'Bundle discount', 'RTO discount', 'Promo discount',
+    'Return discount by customer colour', 'Promo engine discount', 'Zero cash on delivery discount', 'VAS', 'Allow to open', 'Flexship', 'Next day COD', 'Extra COD', 'Insurance', 'COD fee', 'Packaging materials', 'Packaging delivery', 'Pickup fees',
+    'Total cost', ...COST, 'GM2', 'GM2 %'];
+  check('VP: P&L shows every line (volume, revenue by type, bundles and each discount, each VAS line, 10 cost lines, GM2)', need.every((k) => R[k]), need.filter((k) => !R[k]).join(', '));
+  const ncol = R['Orders'].length - (txt().includes('Change vs current') && R['Orders'].length >= 4 ? 1 : 0);
+  let okSum = true, why = '';
+  for (let c = 0; c < ncol; c++) {
+    const v = (k) => n(R[k][c]) || 0;
+    const types = Object.keys(R).filter((k) => k.startsWith('ship:'));
+    const ship = types.reduce((t, k) => t + v(k), 0) + v('Drop-off zone fees');
+    const disc = v('Bundle sales') + v('Bundle discount') + v('RTO discount') + v('Promo discount') + v('Return discount by customer colour') + v('Promo engine discount') + v('Zero cash on delivery discount');
+    const vas = ['Allow to open', 'Flexship', 'Next day COD', 'Extra COD', 'Insurance', 'COD fee', 'Packaging materials', 'Packaging delivery', 'Pickup fees'].reduce((t, k) => t + v(k), 0);
+    const cost = COST.reduce((t, k) => t + v(k), 0);
+    const chk = [['delivered + RTO = orders', v('Delivered orders') + v('Returned orders (RTO)'), v('Orders')], ['shipping lines', ship, v('Shipping fee, before discounts')], ['bundles & discounts lines', disc, v('Bundles & discounts')],
+      ['VAS lines', vas, v('VAS')], ['revenue = shipping + bundles & discounts + VAS', v('Shipping fee, before discounts') + v('Bundles & discounts') + v('VAS'), v('Total revenue')], ['cost lines', cost, v('Total cost')], ['GM2 = revenue - cost', v('Total revenue') - v('Total cost'), v('GM2')]];
+    chk.forEach(([l, a, b]) => { if (Math.abs(a - b) > 3 + Math.abs(b) * 1e-6) { okSum = false; why += ' col ' + c + ' ' + l + ': ' + a + ' vs ' + b; } });
+  }
+  check('VP: P&L lines add up in every column (orders, shipping by type, discounts, VAS, revenue, the 10 cost lines, GM2), to within rounding', okSum, why);
+  const mOrders = n(R['Orders'][0]), mRev = n(R['Total revenue'][0]);
+  click(Array.from(pnl().querySelectorAll('button')).find((b) => b.textContent === 'Per order')); await sleep(150);
+  const R2 = rowsOf();
+  check('VP: P&L per order view = monthly total ÷ orders (total revenue ' + (mRev / mOrders).toFixed(2) + ')', Math.abs(n(R2['Total revenue'][0]) - mRev / mOrders) < 0.02 && R2['Orders'][0] === R['Orders'][0], R2['Total revenue'][0]);
+  check('VP: each cost line says where it comes from (File, Cost assumptions or Metabase)', ['File', 'Cost assumptions', 'Metabase'].some((t) => pnl().textContent.includes(t)) && pnl().textContent.includes('Metabase'));
+  click(Array.from(pnl().querySelectorAll('button')).find((b) => b.textContent === 'Monthly total')); await sleep(100);
+  check('VP: summary shows total revenue, total ASP, total cost, total GM2, GM2 per order and GM2 %', ['Total revenue (EGP per month)', 'Total ASP (EGP per order)', 'Total cost (EGP per month)', 'Total GM2 (EGP per month)', 'GM2 per order (EGP)'].every((t) => txt().includes(t)));
+  check('VP: customer colour table shows the delivered share per colour', /Customer colour[\s\S]*Delivered/.test(txt())); }
 check('VP: merchant data shows segment, industry and the price plans used', txt().includes('Segment') && txt().includes('Industry') && txt().includes('Price plans used this month'));
 { const before = txt(); byTid('sim-keep-promo').click(); byTid('sim-keep-rto').click(); await sleep(300); check('VP: switching off the keep-discount settings recalculates without errors', !byTid('sim-keep-rto').checked && errors.length === 0, errors[0]); byTid('sim-keep-promo').click(); byTid('sim-keep-rto').click(); await sleep(200); }
 click(btn('3-month average')); await sleep(300); check('VP: compensation per order, 3-month average, recalculates without errors', errors.length === 0, errors[0]); click(btn('Selected month')); await sleep(200);
@@ -115,9 +147,9 @@ check('TL: no Cost assumptions tab', !btn('Cost assumptions'));
 await search(tlOther); check("TL: cannot find a merchant outside his team", txt().includes('No merchant found'));
 await search(unassigned); check('TL: cannot find an unassigned merchant', txt().includes('No merchant found'));
 await search(tlMine); await pickFirst(); await waitFor(() => txt().includes('Merchant data'), 8000); await pickPlan(); await waitFor(() => txt().includes('ASP (EGP per order)'), 8000);
-check('TL: sees revenue and ASP, no GM2, no cost, no P&L', txt().includes('Revenue (EGP)') && txt().includes('ASP bridge') && !txt().includes('GM2') && !txt().includes('Profit and loss') && !txt().includes('Direct cost'));
+check('TL: sees revenue and ASP and the revenue breakdown, no GM2, no cost, no P&L', txt().includes('Total revenue (EGP per month)') && txt().includes('ASP bridge') && txt().includes('Revenue breakdown') && !txt().includes('GM2') && !txt().includes('Profit and loss') && !txt().includes('Total cost') && !txt().includes('First mile'));
 click(btn('New merchant')); await sleep(200); setInput(byTid('sim-new-plan'), Object.keys(store.pricing.plans).sort()[3]); await sleep(300);
-check('TL: New merchant has no margin or P&L', txt().includes('Revenue (EGP)') && !txt().includes('GM2') && !txt().includes('Profit and loss'));
+check('TL: New merchant has no margin or P&L', txt().includes('Total revenue (EGP per month)') && !txt().includes('GM2') && !txt().includes('Profit and loss') && !txt().includes('Total cost'));
 check('TL: peer reference and peer KPIs without GM2 columns or recommendations', txt().includes('Peer reference (merchants with similar volume)') && txt().includes('Selected peer KPIs') && !txt().includes("Peers' GM2") && !txt().includes('Recommended plan'));
 check('TL: no compensation setting (cost only)', (click(btn('Existing merchants simulation')), true) && !txt().includes('Compensation per order'));
 click(btn("How it's calculated")); await sleep(200); check('TL: How it\'s calculated has no cost or GM2 rules', txt().includes('How the numbers are calculated') && !txt().includes('GM2'));
