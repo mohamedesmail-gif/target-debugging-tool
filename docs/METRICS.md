@@ -68,6 +68,22 @@ Fashion head fresh-sales target 27,600 vs 23,000 for the five listed Fashion sal
 - Build: `jobs/refresh_payload.py` step 8 pulls each past month (`sql/pull_roster_history.sql`, `sql/pull_sales_cohorts.sql` with that month's dates, `sql/pull_roster_by_ids.sql`, `sql/pull_prev_window_active.sql`, the targets table) and `scripts/build_history.py` builds `dist/payload-<key>.json` with the same scripts as the current month (`build_tracker_data.py`, `build_derived_data.py`, run with `TT_DATA_DIR=data/history/<key>`). `data/history/index.json` lists the months; `scripts/assemble.py` puts it in `payload.json` as `history`. The app fetches `payload-<key>.json` (next to `payload.json`) the first time a past month is chosen. Set `HISTORY=0` to skip step 8.
 - Month names in labels are worked out at run time from the payload (`CUR_MONTH_NAME`, `PREV_MONTH_NAME`, `CUR_MTD` in `src/tracker.jsx`), so one build of the code serves every month.
 
+## Pickups so far vs Total pickups (leadership views, rule from 1 Dec 2026)
+- "Pickups so far" (Pickups section) and "Total pickups" (Activity analysis) are the same number, in every view.
+- VP: every business. The VP pool = the AM portfolios + every other business that picked up this month: Box, No segment, Other segments and "No AM" (merchants in the five segments whose AM is empty or not an AM of the roster). New and reactivated merchants count from the 25th of last month, so the VP total can be a little above the company's calendar-month total (30 Nov: 4,977,781 vs 4,969,251).
+- Head and team leader: the merchants of the AMs of the team plus the new, reactivated and last-month-new merchants of the team's sales reps.
+- AM and sales rep: their own merchants.
+- Past months: the history roster holds only the AM pool, so a past month's VP total does not yet include the merchants outside it.
+
+## Cards and info icons (from 1 Dec 2026)
+A card shows its label, its value (and a progress bar where there is one). Every other text that belonged to the card (target, share of merchants, previous period, "provisional", "no target") is in the card's info icon, in bold, above the explanation.
+
+## Check a business (sales view)
+- Source: `public.businesses` (id, name, website) and `mart.v_merchant_daily_wide` (last pickup = the last day with ecomm + fulfillment + box pickups > 0).
+- Assigned = `account_manager_name` or `sales_manager_name` is set (not empty, not 'None'). The search shows only "Assigned" for these; the file holds no last pickup day for them.
+- Search: business ID, any part of the name or of the website (lower case; https://, www. and a last / are ignored), 3 characters or more; an exact ID comes first; at most 20 rows.
+- 30 Nov 2026: 284,016 businesses, 6,242 assigned.
+
 ## ASP (all views)
 
 ASP = (shipping revenue + VAS revenue) ÷ delivered parcels. No view shows a shipping-only or VAS-only ASP any more. Portfolio ASP = sum of revenue ÷ sum of delivered parcels, never an average of merchant ASPs.

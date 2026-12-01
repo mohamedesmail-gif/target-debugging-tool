@@ -38,12 +38,13 @@ def top(lst, key, desc=True, n=10):
     return sorted(lst, key=lambda r: ((-key(r)) if desc else key(r), r['id']))[:n]
 def agg(ams, sales, label, target_asp, target_pick, vp=False):
     names = {a['name'] for a in ams}; rs = [r for r in rows.values() if r['am'] in names]
-    pick = sum(r['mtd'] for r in rs); goal = target_pick * FACTOR        # against the target: the AM portfolios only
+    goal = target_pick * FACTOR
     seen = {r['id'] for r in rs}
     for s_ in sales:                                                   # the merchants of the scope's sales reps (new, last month's new, reactivations) count too
         for x in s_['newList'] + s_['cohortList'] + s_.get('reactList', []):
             if x[0] in rows and x[0] not in seen: rs.append(rows[x[0]]); seen.add(x[0])
     if vp: rs = rs + [r for r in rows.values() if r['am'] in ('__vp__', '__sales__') and r['id'] not in seen]  # the VP also holds the VP-only merchants and every sales merchant
+    pick = sum(r['mtd'] for r in rs)   # against the target: every merchant of the scope (AM portfolios + the scope's sales merchants; the VP: every business), so 'Pickups so far' = 'Total pickups'
     avg = pick / ELAPSED; rem = FULL - ELAPSED; proj = pick + avg * rem
     status = 'Achieved' if pick >= goal else 'On track' if proj >= goal else 'At risk' if proj >= 0.9 * goal else 'Behind'
     rb = sum(a['a']['retBase'] for a in ams); rk = sum(a['a']['retKept'] for a in ams)

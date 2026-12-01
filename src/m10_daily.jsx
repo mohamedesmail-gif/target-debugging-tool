@@ -13,8 +13,8 @@
 //   On risk       no pickup for more than 14 days (looked at inside the data window).
 //   Net impact    growers' gain + droppers' loss + absents' loss against the baseline (an absent merchant loses its whole baseline).
 // ============================================================================
-const DA_SEGS = ["Key-Account", "Growth-Fashion", "Growth-Cosmetics", "Growth-General-Trade", "Startups", "Box", "No segment", "Other segments"];   // the last three exist in the VP scope only (DATA.vpExtra)
-const DA_SEG_LABEL = { "Key-Account": "Key Accounts", "Growth-Fashion": "Growth Fashion", "Growth-Cosmetics": "Growth Cosmetics", "Growth-General-Trade": "Growth General Trade", Startups: "Startups", Box: "Box", "No segment": "No segment", "Other segments": "Other segments" };
+const DA_SEGS = ["Key-Account", "Growth-Fashion", "Growth-Cosmetics", "Growth-General-Trade", "Startups", "Box", "No segment", "No AM", "Other segments"];   // the last four exist in the VP scope only (DATA.vpExtra)
+const DA_SEG_LABEL = { "Key-Account": "Key Accounts", "Growth-Fashion": "Growth Fashion", "Growth-Cosmetics": "Growth Cosmetics", "Growth-General-Trade": "Growth General Trade", Startups: "Startups", Box: "Box", "No segment": "No segment", "No AM": "No AM (five segments)", "Other segments": "Other segments" };
 const DA_THR = 0.15;
 const DA_COMPANY = __P.company || null;   // every pickup of the company per day (data/company_daily.json): the VP sees all of it, not only the roster merchants
 const DA_MONTH_KEYS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];

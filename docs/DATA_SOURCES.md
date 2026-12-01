@@ -94,6 +94,17 @@ pack is readable by anyone who can open the page. The second is only safe once a
   middle-mile cost and compensation are set to 0, so the peers' GM2 cannot be computed from it.
 - Not ported: the artifact's "Refresh pricing" button. It needs a server; the rate card is refreshed with `scripts/refresh_pricing.py`.
 
+## Profit and loss card (2026-12-01, every line of the Merchant Pricing Simulator)
+- Lines: Volume (orders, delivered, returned, delivery rate); Revenue (total; shipping before discounts by order type and the drop-off zone fees;
+  bundles and discounts: bundle sales, bundle discount, RTO discount, promo discount, return discount by customer colour, promo engine discount,
+  zero COD discount; VAS: allow to open, flexship, next day COD, extra COD, insurance, COD fee, packaging materials, packaging delivery, pickup fees);
+  Cost (first mile, middle mile, last mile fixed and variable, hub, communication, reverse, cash collection, packaging materials, compensation, each
+  tagged with its source: File = Sep 2026 cost file, Cost assumptions = defaults, Metabase = compensation); Profit (GM2, GM2 %).
+- New merchant: no drop-off zone fees, bundles, discounts, extra COD, COD fee, packaging delivery or pickup fees (as in the original).
+- Per order view = each money line ÷ orders. Change vs current = last column minus "Current plan (simulated)", with 3 or more columns.
+- Team leaders: Volume and Revenue only ("Revenue breakdown"). Checked by `tests/simulator.mjs` (every line is there and the lines add up per column).
+- Not ported: the original's unused bar chart code (revenue, cost and GM2 per order), which the original page never shows.
+
 ## Known limits, carried over from the simulator
 - Drop-off zone fees stay as billed on any plan; in reality they depend on the plan, so moving a Cairo-outskirts
   merchant is slightly off.

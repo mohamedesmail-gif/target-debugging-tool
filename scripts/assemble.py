@@ -156,7 +156,9 @@ trep(r'(          <select\n            value=\{amName\}.*?          </select>\n)
 ''', regex=True)
 # StatCard + AchievementBar info icons
 trep('function StatCard({ label, value, sub, footnote, accent }) {', 'function StatCard({ label, value, sub, footnote, accent, info }) {')
-trep('<KpiHead label={label} />', '<KpiHead label={label} info={info} />')
+trep('<KpiHead label={label} />', '<KpiHead label={label} info={cardTip(info, sub, footnote)} />')
+# a card shows only its label, value and info icon: the sub line and the footnote go inside the info icon (cardTip, m1_prims.jsx)
+trep('      <div style={{ fontSize: 12, color: COLORS.textMuted, marginTop: 4 }}>{sub}</div>\n      {footnote && <div style={{ fontSize: 11, color: COLORS.textFaint, marginTop: 3 }}>{footnote}</div>}\n', '')
 trep('>Achievement vs. Target</span>', '>Pickups achievement vs. monthly target<InfoTip text="Pickups so far \u00f7 the monthly pickups target from the targets sheet. 100% means the target is reached. ASP and retention have their own targets in the cards below." /></span>')
 trep('{fmt(pct, 1)}% of Target', '{fmt(pct, 1)}% of monthly target')
 infos = [
@@ -387,6 +389,7 @@ export default function TargetTracker(props = {}) {
   const payRef = useRef(payload); payRef.current = payload;
   const url = props.payloadUrl || (typeof window !== "undefined" && window.PORTAL_CONFIG && window.PORTAL_CONFIG.payloadUrl) || "/payload.json";
   const pastTpl = props.historyUrl || (typeof window !== "undefined" && window.PORTAL_CONFIG && window.PORTAL_CONFIG.historyUrl) || "";   // e.g. "https://<cdn>/payload-{key}.json"
+  const bizUrl = props.bizLookupUrl || (typeof window !== "undefined" && window.PORTAL_CONFIG && window.PORTAL_CONFIG.bizLookupUrl) || url.replace(/[^/?#]*([?#].*)?$/, "") + "biz_lookup.json";   // the sales view's business search (fetched on the first search)
   const pastUrl = (k) => (pastTpl ? pastTpl.replace("{key}", k) : url.replace(/[^/?#]*([?#].*)?$/, "") + "payload-" + k + ".json");
   useEffect(() => {
     if (payload) return undefined;
@@ -409,7 +412,7 @@ export default function TargetTracker(props = {}) {
     if (!payload) return null;
     const part = monthKey === "cur" ? null : past[monthKey];
     const P = part ? { ...payload, data: part.data, org: part.org } : payload;
-    return __buildApp({ ...P, monthKey: part ? monthKey : "cur", history: payload.history || [], setMonth, navRef });
+    return __buildApp({ ...P, monthKey: part ? monthKey : "cur", history: payload.history || [], setMonth, navRef, bizUrl });
   }, [payload, monthKey, past]);
   const note = (tone, title, text, action) => (
     <div role={tone === "error" ? "alert" : "status"} aria-live="polite" style={{ maxWidth: 440, margin: "12vh auto 0", padding: "24px 22px", background: THEME.color.card, border: `1px solid ${THEME.color.line}`, borderRadius: THEME.radius.card, textAlign: "center" }}>

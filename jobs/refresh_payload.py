@@ -76,6 +76,10 @@ if __name__ == '__main__':
     for bid, mo, band, n_p, n_d in cs:
         if bid in roster: csp.setdefault(bid, []).append([months.index(mo), bands.index(band), int(n_p or 0), int(n_d or 0)])
     json.dump({'months': months, 'bands': bands, 'p': csp}, open(DATA / 'consignee_scores.json', 'w'), separators=(',', ':'))
+    # business lookup for the 'Check a business' search box of the sales view: every business of public.businesses (id, name, website,
+    # last pickup day, assigned or not) -> dist/biz_lookup.json, fetched by the app on the first search (uploaded next to payload.json below)
+    bq = (SQL / 'pull_business_lookup.sql').read_text(encoding='utf-8').replace('__PER__', '900').replace('__B0__', '0').replace('__B1__', '1000000')
+    save(run(conn, bq), T / 'biz.json'); sh(S / 'build_biz_lookup.py', '--as-of', asof, T / 'biz.json')
     # 4) creation source / pickup locations from mart.v_parcel_lifecycle
     xr = run(conn, render('pull_merchant_profile_mart.sql', **{'from': str(asof - datetime.timedelta(days=90))}).replace('__AM_LIST__', aml))
     json.dump({r[0]: [r[1], r[2], r[3]] for r in xr}, open(DATA / 'profile_x_mart.json', 'w'))
@@ -144,6 +148,10 @@ if __name__ == '__main__':
             if e['key'] == 'cur': continue
             k = os.path.join(os.path.dirname(os.environ.get('S3_KEY', 'payload.json')), 'payload-%s.json' % e['key'])
             boto3.client('s3').upload_file(str(ROOT / 'dist' / ('payload-%s.json' % e['key'])), os.environ['S3_BUCKET'], k, ExtraArgs={'ContentType': 'application/json', 'CacheControl': 'max-age=3600'}); print('uploaded', k)
+        bl = ROOT / 'dist' / 'biz_lookup.json'
+        if bl.exists():   # sent gzip-compressed (about 8 MB instead of 15 MB); the browser unpacks it by itself (Content-Encoding: gzip)
+            import gzip; k = os.path.join(os.path.dirname(os.environ.get('S3_KEY', 'payload.json')), 'biz_lookup.json')
+            boto3.client('s3').put_object(Bucket=os.environ['S3_BUCKET'], Key=k, Body=gzip.compress(bl.read_bytes()), ContentType='application/json', ContentEncoding='gzip', CacheControl='max-age=3600'); print('uploaded', k)
         if packs and os.environ.get('PRICING_UPLOAD') == '1':   # the full pack holds cost: upload it only where access is restricted (docs/DATA_SOURCES.md)
             for f in packs:
                 k = os.path.join(os.path.dirname(os.environ.get('S3_KEY', 'payload.json')), f.name)
