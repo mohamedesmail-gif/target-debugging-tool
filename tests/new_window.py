@@ -15,6 +15,6 @@ assert sales_window(D(2026, 11, 24)) == (D(2026, 9, 25), D(2026, 10, 25), D(2026
 assert sales_window(D(2026, 11, 25)) == (D(2026, 10, 25), D(2026, 11, 25), D(2026, 12, 25))      # 25 Nov: December starts
 assert sales_window(D(2026, 12, 27)) == (D(2026, 11, 25), D(2026, 12, 25), D(2027, 1, 25))       # year change: January 2027
 _si = sales_month_info(D(2026, 11, 27))
-assert (_si['label'], _si['start'], _si['end'], _si['wdElapsed'], _si['wdFull']) == ('December 2026', '2026-11-25', '2026-12-24', 2, 26), _si   # 25 Wed, 26 Thu (27 Fri is not a working day)
+assert (_si['label'], _si['start'], _si['end'], _si['wdElapsed'], _si['wdFull']) == ('December 2026', '2026-11-25', '2026-12-31', 2, 32), _si   # counted 25 Nov to 31 Dec (the end of the sales month): 37 days minus 5 Fridays = 32; elapsed 25 Wed, 26 Thu (27 Fri is not a working day)
 assert (_si['prevStart'], _si['prevEnd'], _si['prevLabel']) == ('2026-10-25', '2026-11-24', 'November 2026'), _si
 print('new_window: all checks passed')

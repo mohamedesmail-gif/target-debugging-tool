@@ -183,7 +183,11 @@ function simExisting(store, ids, month, o, compMode) {
   else if (doPlan) { cols.push({ name: "New plan: " + o.newPlan, r: s3 }); finName = "New plan"; }
   else if (anyDisc && cur) { cols.push({ name: "Current plan, after discounts", r: s3 }); finName = "Current plan after discounts"; }
   if (doPlan && s1 && s1.missingPriceOrders > 0) notes.push(fmt(s1.missingPriceOrders, 0) + " orders have an order type with no price in the rate card and are left out of shipping revenue.");
-  return { C, parts, base, act, cur, s1, s2, fin: s3, cols, finName, notes, pool, pd, validNew, doPlan, doRto, doPromo };
+  // accounts in the September 2026 cost file (first mile, last mile fixed, packaging materials); the others use the Cost assumptions defaults
+  const inFile = (p) => !!(store.cost && store.cost[p.id]);
+  const nFile = parts.filter(inFile).length, fileShare = nFile === parts.length ? "all" : nFile ? "some" : "none";
+  const missCost = parts.reduce((t, p) => t + (inFile(p) ? 0 : p.base.A.orders), 0);
+  return { C, parts, base, act, cur, s1, s2, fin: s3, cols, finName, notes, pool, pd, validNew, doPlan, doRto, doPromo, fileShare, missCost, k };
 }
 
 // ---- small UI pieces ----
@@ -222,18 +226,26 @@ const simSign = (d, digits) => (d >= 0 ? "+" : "−") + fmt(Math.abs(d), digits 
 function SimSummary({ cols, canMargin, bench }) {
   const th = { textAlign: "right", padding: "6px 12px", fontWeight: 600, fontSize: 11.5, color: COLORS.textMuted };
   const td = { padding: "8px 12px", textAlign: "right", fontSize: 13 };
-  const rows = [["Orders", (r) => fmt(r.orders, 0)], ["Revenue (EGP)", (r) => fmt(r.revenue, 0)], ["ASP (EGP per order)", (r) => (r.asp == null ? "—" : fmt(r.asp, 2))]];
-  if (canMargin && cols.every((c) => c.r.cost)) rows.push(["Direct cost (EGP)", (r) => fmt(r.cost.total, 0)], ["GM2 (EGP)", (r) => fmt(r.gm2, 0)], ["GM2 %", (r) => (r.gm2pct == null ? "—" : pct(r.gm2pct, 1))]);
+  // [label, value, change between two scenarios]; change vs current = last column minus "Current plan (simulated)" (existing merchants)
+  const sd = (d, dp, unit) => (d == null || Number.isNaN(d) ? "—" : (d > 0 ? "+" : d < 0 ? "−" : "") + fmt(Math.abs(d), dp) + (unit || ""));
+  const rows = [["Orders", (r) => fmt(r.orders, 0), (a, b) => sd(b.orders - a.orders, 0)], ["Total revenue (EGP per month)", (r) => fmt(r.revenue, 0), (a, b) => sd(b.revenue - a.revenue, 0)],
+    ["Total ASP (EGP per order)", (r) => (r.asp == null ? "—" : fmt(r.asp, 2)), (a, b) => (a.asp == null || b.asp == null ? "—" : sd(b.asp - a.asp, 2))]];
+  if (canMargin && cols.every((c) => c.r.cost)) rows.push(["Total cost (EGP per month)", (r) => fmt(r.cost.total, 0), (a, b) => sd(b.cost.total - a.cost.total, 0)],
+    ["Total GM2 (EGP per month)", (r) => fmt(r.gm2, 0), (a, b) => sd(b.gm2 - a.gm2, 0)],
+    ["GM2 per order (EGP)", (r) => (r.orders ? fmt(r.gm2 / r.orders, 2) : "—"), (a, b) => (a.orders && b.orders ? sd(b.gm2 / b.orders - a.gm2 / a.orders, 2) : "—")],
+    ["GM2 %", (r) => (r.gm2pct == null ? "—" : pct(r.gm2pct, 1)), (a, b) => (a.gm2pct == null || b.gm2pct == null ? "—" : sd((b.gm2pct - a.gm2pct) * 100, 1, " pts"))]);
+  const ref = cols.findIndex((c) => c.name === "Current plan (simulated)"), showChg = ref >= 0 && cols.length > ref + 1;
   return (
     <SimCard title="Summary">
       <div style={{ overflowX: "auto" }}>
         <table style={{ width: "100%", borderCollapse: "collapse" }}>
-          <thead><tr><th style={{ ...th, textAlign: "left" }} />{cols.map((c) => <th key={c.name} style={th}>{c.name}</th>)}</tr></thead>
+          <thead><tr><th style={{ ...th, textAlign: "left" }} />{cols.map((c) => <th key={c.name} style={th}>{c.name}</th>)}{showChg && <th style={th}>Change vs current</th>}</tr></thead>
           <tbody>
-            {rows.map(([l, f]) => (
+            {rows.map(([l, f, chg]) => (
               <tr key={l} style={{ borderTop: `1px solid ${COLORS.panelBorder}` }}>
                 <td style={{ padding: "7px 12px", fontSize: 13 }}>{l}</td>
                 {cols.map((c) => <td key={c.name} style={td}>{f(c.r)}</td>)}
+                {showChg && <td style={{ ...td, color: COLORS.textMuted }}>{chg(cols[ref].r, cols[cols.length - 1].r)}</td>}
               </tr>
             ))}
           </tbody>
@@ -246,9 +258,9 @@ function SimSummary({ cols, canMargin, bench }) {
 // Headline and one line per step, revenue and ASP (and GM2 for margin viewers).
 function SimSteps({ steps, canMargin, cur, fin }) {
   const line = (label, a, b) => {
-    const dr = b.revenue - a.revenue, da = (b.asp || 0) - (a.asp || 0);
-    let t = label + ": revenue " + simSign(dr) + " EGP" + (a.revenue ? " (" + simSign(dr / Math.abs(a.revenue) * 100, 1) + "%)" : "") + ", ASP " + simSign(da, 2) + " EGP per order";
-    if (canMargin && a.cost && b.cost) t += ", GM2 " + simSign(b.gm2 - a.gm2) + " EGP";
+    const dr = b.revenue - a.revenue, da = (b.asp || 0) - (a.asp || 0), dO = b.orders - a.orders;
+    let t = label + ": orders " + simSign(dO) + (a.orders ? " (" + simSign(dO / a.orders * 100, 1) + "%)" : "") + ", revenue " + simSign(dr) + " EGP" + (a.revenue ? " (" + simSign(dr / Math.abs(a.revenue) * 100, 1) + "%)" : "") + ", ASP " + simSign(da, 2) + " EGP per order";
+    if (canMargin && a.cost && b.cost) t += ", GM2 " + simSign(b.gm2 - a.gm2) + " EGP, GM2 % " + (a.gm2pct != null && b.gm2pct != null ? simSign((b.gm2pct - a.gm2pct) * 100, 1) + " pts" : "—");
     return t;
   };
   return (
@@ -291,30 +303,106 @@ function SimRateCard({ store, plans, pz }) {
     </SimCard>
   );
 }
-// Profit and loss: margin viewers only.
-function SimPnl({ cols }) {
-  const lines = [
-    ["Shipping (after zone fees)", (r) => r.ship - (r.zone || 0)], ["Drop-off zone fees", (r) => r.zone || 0], ["Value added services", (r) => r.vas || 0],
-    ["Packaging and pickup", (r) => r.packPickup || 0], ["Bundle sales", (r) => r.bundleRev || 0], ["Discounts", (r) => -(r.discounts || 0)],
-  ];
-  const costs = [["First mile", "fm"], ["Middle mile", "mm"], ["Last mile, fixed", "lmFixed"], ["Last mile, variable", "lmVar"], ["Hub", "hub"], ["Communication", "comm"],
-    ["Reverse (returns)", "reverse"], ["Cash collection", "cod"], ["Packaging materials", "materials"], ["Compensation", "comp"]];
-  const th = { textAlign: "right", padding: "6px 12px", fontWeight: 600, fontSize: 11.5, color: COLORS.textMuted };
-  const td = (b) => ({ padding: "6px 12px", textAlign: "right", fontFamily: MP_MONO, fontSize: 13, fontWeight: b ? 700 : 400 });
-  const Row = ({ l, f, b, top }) => <tr style={{ borderTop: top ? `2px solid ${COLORS.panelBorder2}` : `1px solid ${COLORS.panelBorder}` }}><td style={{ padding: "6px 12px", fontSize: 13, fontWeight: b ? 700 : 400 }}>{l}</td>{cols.map((c) => <td key={c.name} style={td(b)}>{f(c.r)}</td>)}</tr>;
+// Profit and loss, line by line (the same lines as the Merchant Pricing Simulator): Volume, Revenue (shipping by order type, drop-off zone
+// fees, bundles and each discount, each VAS line), Cost (10 lines, each with its source) and Profit (GM2, GM2 %).
+// kind: "plan" (existing merchants) or "new" (new merchant: no zone fees, bundles, discounts, extra COD, COD fee, packaging delivery or pickup fees).
+// margin = false (team leaders): Volume and Revenue only, no cost or profit lines. View: per order or monthly total.
+// Change vs current: last column minus "Current plan (simulated)", when there are 3 or more columns.
+function simPnlRows(kind, margin) {
+  const R = [], T = PRC_ENG.TYPE_NAME;
+  R.push({ sec: "Volume" });
+  R.push({ l: "Orders", f: (r) => r.orders, cnt: true, toggle: "vol" });
+  R.push({ l: "Delivered orders", f: (r) => r.orders - r.rto, cnt: true, grp: "vol" });
+  R.push({ l: "Returned orders (RTO)", f: (r) => r.rto, cnt: true, grp: "vol" });
+  R.push({ l: "Delivery rate (delivered ÷ orders)", f: (r) => (r.orders ? (r.orders - r.rto) / r.orders : null), isPct: true });
+  R.push({ sec: "Revenue" });
+  R.push({ l: "Total revenue", f: (r) => r.revenue, tot: true });
+  R.push({ l: "Shipping fee, before discounts", f: (r) => r.ship, key: true, toggle: "ship" });
+  "SRECKPGF".split("").forEach((t) => R.push({ l: T[t], f: (r) => (r.shipT && r.shipT[t]) || 0, grp: "ship", sub: true, hideZero: true }));
+  if (kind !== "new") R.push({ l: "Drop-off zone fees", f: (r) => r.zone || 0, grp: "ship", sub: true, why: "kept as actual" });
+  if (kind !== "new") {
+    R.push({ l: "Bundles & discounts", f: (r) => r.bundleRev - r.dBundle - r.dRto - r.dPromo - r.dColour - r.dTier - r.dZcod, key: true, toggle: "disc" });
+    R.push({ l: "Bundle sales", f: (r) => r.bundleRev, grp: "disc", sub: true, why: "kept as actual" });
+    R.push({ l: "Bundle discount", f: (r) => -r.dBundle, grp: "disc", sub: true });
+    R.push({ l: "RTO discount", f: (r) => -r.dRto, grp: "disc", sub: true });
+    R.push({ l: "Promo discount", f: (r) => -r.dPromo, grp: "disc", sub: true });
+    R.push({ l: "Return discount by customer colour", f: (r) => -r.dColour, grp: "disc", sub: true });
+    R.push({ l: "Promo engine discount", f: (r) => -r.dTier, grp: "disc", sub: true });
+    R.push({ l: "Zero cash on delivery discount", f: (r) => -r.dZcod, grp: "disc", sub: true, why: "kept as actual" });
+  }
+  const kept = kind === "new" ? "" : "kept as actual";
+  R.push({ l: "VAS", f: (r) => (r.vas || 0) + (r.packPickup || 0), key: true, toggle: "vas" });
+  R.push({ l: "Allow to open", f: (r) => r.ato || 0, grp: "vas", sub: true });
+  R.push({ l: "Flexship", f: (r) => r.flex || 0, grp: "vas", sub: true });
+  R.push({ l: "Next day COD", f: (r) => r.nd || 0, grp: "vas", sub: true });
+  if (kind !== "new") R.push({ l: "Extra COD", f: (r) => r.xcod || 0, grp: "vas", sub: true });
+  R.push({ l: "Insurance", f: (r) => r.ins || 0, grp: "vas", sub: true, why: kept });
+  if (kind !== "new") R.push({ l: "COD fee", f: (r) => r.codfee || 0, grp: "vas", sub: true, why: kept });
+  R.push({ l: "Packaging materials", f: (r) => r.mat || 0, grp: "vas", sub: true, why: kept });
+  if (kind !== "new") {
+    R.push({ l: "Packaging delivery", f: (r) => r.matdel || 0, grp: "vas", sub: true, why: kept });
+    R.push({ l: "Pickup fees", f: (r) => r.pickup || 0, grp: "vas", sub: true, why: kept });
+  }
+  if (!margin) return R;
+  R.push({ sec: "Cost" });
+  R.push({ l: "Total cost", f: (r) => r.cost.total, tot: true, toggle: "cost" });
+  [["fm", "First mile"], ["mm", "Middle mile"], ["lmFixed", "Last mile, fixed"], ["lmVar", "Last mile, variable"], ["hub", "Hub"], ["comm", "Communication"],
+    ["reverse", "Reverse (returns)"], ["cod", "Cash collection"], ["materials", "Packaging materials"], ["comp", "Compensation"]].forEach(([k, l]) => R.push({ l, f: (r) => r.cost[k], grp: "cost", src: k }));
+  R.push({ sec: "Profit" });
+  R.push({ l: "GM2", f: (r) => r.gm2, tot: true, sign: true });
+  R.push({ l: "GM2 %", f: (r) => r.gm2pct, isPct: true, sign: true, key: true });
+  return R;
+}
+// Where a cost line comes from. fileShare: the share of the accounts that are in the September 2026 cost file ("all", "some", "none").
+function simCostSource(key, kind, fileShare) {
+  if (key === "comp") return kind === "new" ? "Cost assumptions" : "Metabase";
+  if (["fm", "lmFixed", "materials"].indexOf(key) < 0 || kind === "new" || fileShare === "none") return "Cost assumptions";
+  return fileShare === "some" ? "File + Cost assumptions" : "File";
+}
+function SimPnl({ cols, kind = "plan", margin = true, fileShare = "all" }) {
+  const [view, setView] = useState("tot");
+  const [open, setOpen] = useState({});
+  const specs = simPnlRows(kind, margin && cols.every((c) => c.r.cost));
+  const showDelta = kind === "plan" && cols.length >= 3;
+  const groups = [...new Set(specs.filter((x) => x.toggle).map((x) => x.toggle))];
+  const allOpen = groups.every((g) => open[g]);
+  const th = { textAlign: "right", padding: "6px 12px", fontWeight: 600, fontSize: 11.5, color: COLORS.textMuted, whiteSpace: "nowrap" };
+  const val = (x, r) => { let v = x.f(r); if (!x.cnt && !x.isPct && view === "po") v = r.orders ? v / r.orders : null; return v == null ? v : Math.abs(v) < 0.005 ? 0 : v; };   // no "-0" for a discount of zero
+  const show = (x, v) => (v == null || Number.isNaN(v) ? "—" : x.isPct ? pct(v, 1) : x.cnt ? fmt(v, 0) : fmt(v, view === "po" ? 2 : 0));
+  const showD = (x, d) => (d == null || Number.isNaN(d) ? "—" : (d > 0 ? "+" : d < 0 ? "−" : "") + (x.isPct ? fmt(Math.abs(d) * 100, 1) + " pts" : x.cnt ? fmt(Math.abs(d), 0) : fmt(Math.abs(d), view === "po" ? 2 : 0)));
+  const body = [];
+  specs.forEach((x, i) => {
+    if (x.sec) { body.push(<tr key={"s" + i}><td colSpan={cols.length + 1 + (showDelta ? 1 : 0)} style={{ padding: "10px 12px 4px", fontSize: 11, fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", color: COLORS.textFaint }}>{x.sec}</td></tr>); return; }
+    if (x.grp && !open[x.grp]) return;
+    if (x.hideZero && cols.every((c) => !(Math.abs(x.f(c.r)) > 0.004))) return;
+    const vals = cols.map((c) => val(x, c.r));
+    const bold = x.tot || x.key;
+    const d = showDelta && vals[1] != null && vals[vals.length - 1] != null ? vals[vals.length - 1] - vals[1] : null;
+    const tone = (v) => (x.sign && v != null ? (v < 0 ? COLORS.coral : COLORS.teal) : undefined);
+    const lbl = (
+      <span>
+        {x.toggle && <span aria-hidden="true" style={{ display: "inline-block", width: 14 }}>{open[x.toggle] ? "▾" : "▸"}</span>}{x.l}
+        {x.why && <span style={{ marginLeft: 6, fontSize: 11, color: COLORS.textFaint }}>{x.why}</span>}
+        {x.src && <span style={{ marginLeft: 6, fontSize: 10.5, padding: "1px 6px", borderRadius: 999, background: COLORS.slateDim, color: COLORS.textMuted }}>{simCostSource(x.src, kind, fileShare)}</span>}
+      </span>);
+    body.push(
+      <tr key={x.l + i} data-pl-row={x.l} data-pl-grp={x.grp || ""} style={{ borderTop: x.tot ? `2px solid ${COLORS.panelBorder2}` : `1px solid ${COLORS.panelBorder}`, cursor: x.toggle ? "pointer" : "default" }}
+        onClick={x.toggle ? () => setOpen((o) => ({ ...o, [x.toggle]: !o[x.toggle] })) : undefined} aria-expanded={x.toggle ? !!open[x.toggle] : undefined}>
+        <td style={{ padding: "6px 12px", paddingLeft: x.sub ? 40 : x.grp ? 28 : 12, fontSize: 13, fontWeight: bold ? 700 : 400, color: x.sub ? COLORS.textMuted : COLORS.text }}>{lbl}</td>
+        {vals.map((v, k) => <td key={k} style={{ padding: "6px 12px", textAlign: "right", fontFamily: MP_MONO, fontSize: 13, fontWeight: bold ? 700 : 400, color: tone(v), whiteSpace: "nowrap" }}>{show(x, v)}</td>)}
+        {showDelta && <td style={{ padding: "6px 12px", textAlign: "right", fontFamily: MP_MONO, fontSize: 13, color: COLORS.textMuted, whiteSpace: "nowrap" }}>{showD(x, d)}</td>}
+      </tr>);
+  });
   return (
-    <SimCard title="Profit and loss" note="EGP per month, before VAT. Fulfillment is out of scope.">
+    <SimCard title={margin ? "Profit and loss" : "Revenue breakdown"} note={"EGP " + (view === "po" ? "per order" : "per month") + ", before VAT. Fulfillment is out of scope." + (kind === "plan" ? " Current plan (simulated) uses today's rates of the merchant's latest price plan, so it can differ from actual if several plans were used or rates changed in the month." : "")}>
+      <div data-testid="sim-pnl" style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 8 }}>
+        <SimSeg label="P&L view" value={view} onChange={setView} options={[["po", "Per order"], ["tot", "Monthly total"]]} />
+        <button onClick={() => setOpen(allOpen ? {} : Object.fromEntries(groups.map((g) => [g, true])))} style={{ ...UI.btnSmall, padding: "4px 10px", fontSize: 11.5 }}>{allOpen ? "Hide the line details" : "Show every line"}</button>
+      </div>
       <div style={{ overflowX: "auto" }}>
         <table style={{ width: "100%", borderCollapse: "collapse" }}>
-          <thead><tr><th style={{ ...th, textAlign: "left" }} />{cols.map((c) => <th key={c.name} style={th}>{c.name}</th>)}</tr></thead>
-          <tbody>
-            {lines.map(([l, f]) => <Row key={l} l={l} f={(r) => fmt(f(r), 0)} />)}
-            <Row l="Revenue" b top f={(r) => fmt(r.revenue, 0)} />
-            {costs.map(([l, k]) => <Row key={l} l={l} f={(r) => fmt((r.cost && r.cost[k]) || 0, 0)} />)}
-            <Row l="Total direct cost" b top f={(r) => fmt(r.cost.total, 0)} />
-            <Row l="GM2" b top f={(r) => fmt(r.gm2, 0)} />
-            <Row l="GM2 %" b f={(r) => (r.gm2pct == null ? "—" : pct(r.gm2pct, 1))} />
-          </tbody>
+          <thead><tr><th style={{ ...th, textAlign: "left" }}>{view === "po" ? "EGP per order" : "EGP per month"}</th>{cols.map((c) => <th key={c.name} style={th}>{c.name}</th>)}{showDelta && <th style={th}>Change vs current</th>}</tr></thead>
+          <tbody>{body}</tbody>
         </table>
       </div>
     </SimCard>
@@ -431,6 +519,7 @@ function SimExistingTab({ store, viewer, canMargin, initialId, costVer }) {
             </div>
           )}
           {notes.map((n) => <div key={n} style={{ fontSize: 12, color: COLORS.amber, marginTop: 6 }}>{n}</div>)}
+          {margin && store.margin !== false && sim.missCost > 0 && <div style={{ fontSize: 12, color: COLORS.amber, marginTop: 6 }}>{fmt(sim.missCost, 0)} orders belong to accounts that are not in the cost file. Their first mile, last mile fixed and packaging materials costs use the defaults on the Cost assumptions tab.</div>}
           {!types.plan && !types.rto && !types.promo && <div style={{ fontSize: 12.5, color: COLORS.textMuted, marginTop: 6 }}>Choose a simulation type at the top.</div>}
           {types.plan && !sim.validNew && <div style={{ fontSize: 12.5, color: COLORS.textMuted, marginTop: 6 }}>Pick a new plan on the left to simulate the plan change.</div>}
           {types.promo && !(P.max > 0) && <div style={{ fontSize: 12.5, color: COLORS.textMuted, marginTop: 6 }}>Set the max promo orders on the left to see the promo result.</div>}
@@ -444,7 +533,7 @@ function SimExistingTab({ store, viewer, canMargin, initialId, costVer }) {
         {cur && finName && <PrcAspBridge cur={cur} fin={fin} finName={finName} />}
         {cur && <PrcPerOrder cur={cur} fin={finName ? fin : null} finName={finName || ""} />}
         <PrcOrderMix base={sim.base} periodLabel={month} />
-        {margin && cols.every((c) => c.r.cost) && <SimPnl cols={cols} />}
+        <SimPnl cols={cols} kind="plan" margin={margin} fileShare={sim.fileShare} />
       </div>
     );
   }
@@ -494,17 +583,18 @@ function SimExistingTab({ store, viewer, canMargin, initialId, costVer }) {
               <SimField label="Max promo orders"><input style={SIM_IN} type="number" min="0" step="50" value={P.max} onChange={(e) => setPf("max", +e.target.value || 0)} /></SimField>
               <SimField label="Discount type"><select style={SIM_IN} value={P.dtype} onChange={(e) => setP((p) => ({ ...p, dtype: e.target.value, val: e.target.value === "egp" ? 10 : 100 }))}><option value="pct">Percent (%)</option><option value="egp">Fixed EGP per order</option></select></SimField>
               <SimField label={"Discount value (" + (P.dtype === "egp" ? "EGP / order" : "%") + ")"}><input style={SIM_IN} type="number" min="0" value={P.val} onChange={(e) => setPf("val", +e.target.value || 0)} /></SimField>
-              <SimField label="Monthly order target" hint={sim ? "Current orders " + fmt(sim.base.A.orders, 0) + (P.target > sim.base.A.orders ? " · incremental orders " + fmt(P.target - sim.base.A.orders, 0) : "") : ""}><input style={SIM_IN} type="number" min="0" step="100" value={P.target} onChange={(e) => setPf("target", +e.target.value || 0)} /></SimField>
+              <SimField label="Monthly order target" hint={sim ? "Current orders " + fmt(sim.base.A.orders, 0) + " · incremental orders " + fmt(Math.max(0, P.target - sim.base.A.orders), 0) + (P.target > sim.base.A.orders ? " coming from " + (P.inc === "mix" ? "the same mix" : PRC_ENG.ZONE_NAME[+P.inc] + (sim.base.rows.some((x) => (x.t === "C" || x.t === "K" ? x.p : x.s) === +P.inc) ? " (priced like this merchant's " + PRC_ENG.ZONE_NAME[+P.inc] + " orders)" : " (no orders there this month, so the whole mix is moved to it)")) : "") + (P.target && P.target < sim.base.A.orders ? ". The target is below current orders, so volume stays at current." : "") : ""}><input style={SIM_IN} type="number" min="0" step="100" value={P.target} onChange={(e) => setPf("target", +e.target.value || 0)} /></SimField>
               <SimField label="Incremental orders zone mix"><select style={SIM_IN} value={P.inc} onChange={(e) => setPf("inc", e.target.value)}><option value="mix">Same mix as today</option>{[1, 2, 3, 4, 5, 6, 7].map((z) => <option key={z} value={z}>All to {PRC_ENG.ZONE_NAME[z]}</option>)}</select></SimField>
             </SimCard>
           )}
           <SimCard title={"Customer colour" + (id ? ", " + month : "")}>
             <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12.5 }}>
-              <thead><tr style={{ color: COLORS.textFaint, fontSize: 11 }}><th style={{ textAlign: "left", padding: "4px 4px" }}>Colour</th><th style={{ textAlign: "right", padding: "4px 4px" }}>Orders (share)</th>{types.rto && <th style={{ textAlign: "right", padding: "4px 4px" }}>RTO discount %</th>}</tr></thead>
+              <thead><tr style={{ color: COLORS.textFaint, fontSize: 11 }}><th style={{ textAlign: "left", padding: "4px 4px" }}>Colour</th><th style={{ textAlign: "right", padding: "4px 4px" }}>Orders (share)</th><th style={{ textAlign: "right", padding: "4px 4px" }}>Delivered</th>{types.rto && <th style={{ textAlign: "right", padding: "4px 4px" }}>RTO discount %</th>}</tr></thead>
               <tbody>{SIM_COLOURS.map(([k, l]) => (
                 <tr key={k} style={{ borderTop: `1px solid ${COLORS.panelBorder}` }}>
                   <td style={{ padding: "5px 4px" }}>{l}</td>
                   <td style={{ padding: "5px 4px", textAlign: "right", fontFamily: MP_MONO }}>{sim ? fmt(colourOrders[k], 0) + " (" + pct(totalO ? colourOrders[k] / totalO : 0, 0) + ")" : "—"}</td>
+                  <td style={{ padding: "5px 4px", textAlign: "right", fontFamily: MP_MONO }}>{(() => { const A = sim && sim.base.A, o = A ? A["o_" + k.toLowerCase()] || 0 : 0, rt = A ? A["r_" + k.toLowerCase()] || 0 : 0; return o ? pct(1 - rt / o, 0) : "—"; })()}</td>
                   {types.rto && <td style={{ padding: "3px 4px", textAlign: "right" }}><input aria-label={"RTO discount % " + l} style={{ ...SIM_IN, width: 64, textAlign: "right" }} type="number" min="0" max="100" value={colour[k]} onChange={(e) => setColour({ ...colour, [k]: +e.target.value || 0 })} /></td>}
                 </tr>
               ))}</tbody>
@@ -737,7 +827,7 @@ function SimNewTab({ store, canMargin, costVer }) {
         {r && (<>
           <SimRateCard store={store} plans={[{ label: "New", plan: f.plan }]} pz={pz} />
           <PrcPerOrder cur={r} fin={null} finName="" />
-          {margin && r.cost && <SimPnl cols={[{ name: f.plan, r }]} />}
+          <SimPnl cols={[{ name: f.plan, r }]} kind="new" margin={margin} />
         </>)}
       </div>
     </div>

@@ -66,7 +66,9 @@ _srf = DATA / 'sales_rows_fp.json'                                   # owner of 
 SALES_OF = {r[2]: r[1] for r in json.load(open(_srf))} if _srf.exists() else {}
 SALES_TEAM = {x['name']: x['team'] for x in ORG_SALES}
 MONTH_KEYS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
-VP_GROUP = lambda seg: 'Box' if seg == 'Box' else 'No segment' if seg in (None, '', 'Non') else 'Other segments'
+FIVE_SEGS = ('Key-Account', 'Growth-Fashion', 'Growth-Cosmetics', 'Growth-General-Trade', 'Startups')
+# VP-only groups: Box, no segment, the five segments with no AM of the targets table ("No AM"), any other segment
+VP_GROUP = lambda seg: 'Box' if seg == 'Box' else 'No segment' if seg in (None, '', 'Non') else 'No AM' if seg in FIVE_SEGS else 'Other segments'
 
 def build(asof, elapsed, full, month, rows):
     asof_d = datetime.date.fromisoformat(asof); cur0 = asof_d.replace(day=1)
@@ -100,6 +102,7 @@ def build(asof, elapsed, full, month, rows):
                  prevFull=monthly[months[-1]] if months else 0, prevPicked=prevP, prev2Picked=prev2P,
                  reactivated=is_react, lastActivity=la)
         if is_new or is_react: m.update(mtdMonth=mtd, preNew=pre, wdMeasured=wd)   # this month only / the 25th .. end of last month / working days in the average
+        if scope == 'vp' and bid in SALES_OF: scope = 'sales'           # a sales rep's merchant outside the AM portfolios stays with its sales rep
         if scope == 'vp':
             m['seg'] = VP_GROUP(seg); m['am'] = am or ''
             extra.setdefault(m['seg'], []).append(m)
