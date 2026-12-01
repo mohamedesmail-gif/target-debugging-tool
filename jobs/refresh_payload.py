@@ -32,7 +32,7 @@ if __name__ == '__main__':
     prev0 = (m0 - datetime.timedelta(days=1)).replace(day=1)
     os.environ['TARGETS_MONTH'] = a.month[:7]                       # scripts/build_org.py: targets and hierarchy of this month
     from build_tracker_data import new_window, sales_window; pw0, nw0, nw1 = new_window(m0)   # AM views: new / reactivated merchants of the calendar month (25th of last month to the 25th)
-    spw0, sw0, sw1 = sales_window(asof)        # sales views: the sales month (25th to 24th) that holds the as-of day; from the 25th on it is the next month
+    spw0, sw0, sw1 = sales_window(asof)        # sales views: the sales month of the as-of day's calendar month (new / back from the 25th of last month to the 24th, counted to the month end)
     os.environ['SALES_TARGETS_MONTH'] = (sw1 - datetime.timedelta(days=1)).strftime('%Y-%m')   # scripts/build_org.py: sales targets of the sales month when loaded
     conn = connect(); T = DATA / 'tmp_pages'; T.mkdir(exist_ok=True)
     # 1) targets: public.commercial_monthly_targets (the hierarchy / teams / weights still come from the targets workbook: no table has them)
@@ -53,7 +53,8 @@ if __name__ == '__main__':
         if len(rows) < 1700: break
         off += 1700
     # 3b) sales cohorts (public.businesses / businesses_monthly_snapshot: see docs/DATA_SOURCES.md): new merchants (N), last month's new (C), reactivations (R)
-    #     on the sales month: N = first pickup in [sw0, sw1), C = last sales month's new [spw0, sw0) (owner: snapshot of the month the cohort ended in, else live), R = back since sw0
+    #     on the sales month: N = first pickup in [sw0, sw1), C = last sales month's new [spw0, sw0) (owner: snapshot of the month the cohort ended in, else live),
+    #     R = back in [sw0, sw1) after no pickup in [spw0, sw0); every number counts from sw0 to the as-of day (at most the month end)
     save(run(conn, render('pull_sales_cohorts.sql', **{'from': str(sw0), 'to': str(asof + datetime.timedelta(days=1)), 'new_from': str(sw0), 'new_to': str(sw1), 'prev_from': str(spw0), 'prev_to': str(sw0), 'snapshot': str((sw0 - datetime.timedelta(days=1)).replace(day=1))})), T / 'sales.json')
     json.dump([r[:9] for r in json.load(open(T / 'sales.json'))['data']['rows']], open(DATA / 'sales_rows_fp.json', 'w'))
     #     the sales merchants in no AM portfolio and not VP-only join the roster as scope 'sales' (team leader / head / VP views)
@@ -91,17 +92,16 @@ if __name__ == '__main__':
     # 7) build the data, the org and the payload
     sh(S / 'build_tracker_data.py', '--as-of', asof, '--elapsed', elapsed, '--full', full, '--month', m0.strftime('%B %Y'))
     sh(S / 'build_derived_data.py'); sh(S / 'build_expected.py'); sh(S / 'build_expected_lead.py')
-    # 8) month filter: the 3 months before (scripts/build_history.py). Calendar month M = AM month M + sales month M (25th of M-1 to 24th of M),
-    #    as of the last day of M; owners from public.businesses_monthly_snapshot of M. From the 25th on (sales month = next month), the AM month
-    #    itself is added as a sales-only month ("YYYY-MM-sales", as of its 24th) so the sales views also go back 3 sales months.
+    # 8) month filter: the 3 months before (scripts/build_history.py). Month M = AM month M (1st to last day) + sales month M (new / back from the
+    #    25th of M-1 to the 24th of M, counted to the last day of M), both as of the last day of M; owners from public.businesses_monthly_snapshot of M.
     if os.environ.get('HISTORY', '1') == '1':
         H = T / 'history'; H.mkdir(exist_ok=True); man = {'cur': {'am': m0.strftime('%B %Y'), 'sales': (sw1 - datetime.timedelta(days=1)).strftime('%B %Y')}, 'months': []}
         back = lambda d: (d - datetime.timedelta(days=1)).replace(day=1)
         def tg(month):   # that month's targets ([] when the table has none: "no target")
             f = H / ('t_%s.json' % month); json.dump(run(conn, "SELECT target_month::varchar, employee_name, role, target_type, target_value, loaded_at::varchar FROM public.commercial_monthly_targets WHERE target_month = DATE '%s-01'" % month), open(f, 'w'), ensure_ascii=False); return str(f)
-        def sales_part(tag, s_asof, pages, d0, d1, n_months):   # sales cohorts of the sales month that ends on s_asof, + packs of the sales merchants in no AM portfolio
-            q0, q1 = sales_window(s_asof)[1], s_asof + datetime.timedelta(days=1); qp = sales_window(s_asof)[0]
-            f = H / ('sales_%s.json' % tag); save(run(conn, render('pull_sales_cohorts.sql', **{'from': str(q0), 'to': str(q1), 'new_from': str(q0), 'new_to': str(q1), 'prev_from': str(qp), 'prev_to': str(q0), 'snapshot': str(back(q0)), 'owner_snapshot': str(s_asof.replace(day=1))})), f)
+        def sales_part(tag, s_asof, pages, d0, d1, n_months):   # sales cohorts of the sales month that ends on s_asof (its last day), + packs of the sales merchants in no AM portfolio
+            qp, q0, qn = sales_window(s_asof); q1 = s_asof + datetime.timedelta(days=1)
+            f = H / ('sales_%s.json' % tag); save(run(conn, render('pull_sales_cohorts.sql', **{'from': str(q0), 'to': str(q1), 'new_from': str(q0), 'new_to': str(qn), 'prev_from': str(qp), 'prev_to': str(q0), 'snapshot': str(back(q0)), 'owner_snapshot': str(s_asof.replace(day=1))})), f)
             have = {r[0] for x in pages for r in json.load(open(x))['data']['rows']}; miss = sorted({r[2] for r in json.load(open(f))['data']['rows']} - have); extra = []
             for i in range(0, len(miss), 400):
                 e = H / ('s_%s_%d.json' % (tag, i)); save(run(conn, render('pull_roster_by_ids.sql', **{'from': str(d0), 'to': str(d1), 'limit': 1000, 'offset': 0, 'ids': miss[i:i + 400]})), e)
@@ -110,10 +110,6 @@ if __name__ == '__main__':
         def pwa(tag, h_asof):   # merchants active in the part of the previous 25th-to-25th window before the daily packs
             hw0, hn0, _ = new_window(h_asof); hp0 = back(h_asof.replace(day=1)); f = H / ('pwa_%s.json' % tag)
             json.dump([r[0] for r in run(conn, render('pull_prev_window_active.sql', **{'prev_from': str(hw0), 'from': str(hp0), 'new_from': str(hn0), 'to': str(h_asof)}))], open(f, 'w')); return str(f)
-        if sw0 > m0:                                                    # sales month = next month: the AM month m0 as a sales month, as of its 24th (current roster pages, cut)
-            s_asof = m0.replace(day=24); fs, extra = sales_part('cur', s_asof, pages, prev0, asof, m0.month)
-            man['months'].append(dict(key=m0.strftime('%Y-%m') + '-sales', am=None, sales=m0.strftime('%B %Y'), asOf=str(s_asof), salesAsOf=str(s_asof), targetsMonth=m0.strftime('%Y-%m'),
-                                      sources=[dict(file=x, daily0=str(prev0), months=m0.month, onlySales=os.path.basename(x).startswith('s')) for x in pages] + extra, salesRows=fs, pwa=pwa('cur', s_asof), targets=tg(m0.strftime('%Y-%m'))))
         hm = m0
         for k in range(3):
             hm = back(hm); h_end = hm.replace(day=calendar.monthrange(hm.year, hm.month)[1]); h_prev0 = back(hm); tag = hm.strftime('%Y-%m'); hp, off = [], 0
@@ -122,9 +118,8 @@ if __name__ == '__main__':
                 f = H / ('r_%s_%d.json' % (tag, len(hp))); save(rows, f); hp.append(str(f))
                 if len(rows) < 1700: break
                 off += 1700
-            fs, extra = sales_part(tag, hm.replace(day=24), hp, h_prev0, h_end, hm.month)
-            show_sales = k < (2 if sw0 > m0 else 3)                    # the sales views list 3 past sales months in all
-            man['months'].append(dict(key=tag, am=hm.strftime('%B %Y'), sales=hm.strftime('%B %Y') if show_sales else None, asOf=str(h_end), salesAsOf=str(hm.replace(day=24)), targetsMonth=tag,
+            fs, extra = sales_part(tag, h_end, hp, h_prev0, h_end, hm.month)   # sales month = the same calendar month, complete on its last day
+            man['months'].append(dict(key=tag, am=hm.strftime('%B %Y'), sales=hm.strftime('%B %Y'), asOf=str(h_end), salesAsOf=str(h_end), targetsMonth=tag,
                                       sources=[dict(file=x, daily0=str(h_prev0), months=hm.month) for x in hp] + extra, salesRows=fs, pwa=pwa(tag, h_end), targets=tg(tag)))
         json.dump(man, open(H / 'manifest.json', 'w'), indent=1)
         sh(S / 'build_history.py', '--manifest', H / 'manifest.json')

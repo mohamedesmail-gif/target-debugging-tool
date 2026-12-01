@@ -51,6 +51,11 @@ The app has no embedded data: `docs/DATA_SOURCES.md` lists every data point and 
 ## Live section (new)
 Every view starts with a Live block (parcels created and picked up today, from `fact.deliveries_live`), above the targets. Feed: `jobs/refresh_live.py` writes `live.json` every minute; the page reads it. Details and rules: `docs/LIVE.md`.
 
+## Latest changes (Dec 1)
+- Sales views: new sales month rule. Sales month M = the calendar month of the data. A merchant belongs to M when its first pickup (new) or its return (reactivation) is from the 25th of M-1 to the 24th of M; its numbers count from the 25th of M-1 to the last day of M (November = new 25 Oct – 24 Nov, counted 25 Oct – 30 Nov). See docs/METRICS.md, "Periods".
+- Month filter: every level shows the month name only ("November 2026"), no "· sales …" part; the sales-only months are gone.
+- `scripts/render_sql.py --people-month`: the names of a past month when `--to` is the 1st of the next month.
+
 ## Latest changes (Nov 29)
 - Live, AM / team leader / head views: count by the business's owner today (read with the live numbers every minute), so new or reassigned merchants show at once and a head or team leader who owns merchants directly sees them. Each AM's total now equals the warehouse total of the businesses the AM owns. `docs/LIVE.md`.
 - Pricing simulator: the rate card now comes from the table `mart.v_pricing_rate_card` (with `dim.pricing_transit_costs`), not the pricing Google Sheet. `build_pricing.py` refuses to run without it and the refresh job updates it on every run. See docs/DATA_SOURCES.md, "Rate card: the table replaced the pricing sheet".

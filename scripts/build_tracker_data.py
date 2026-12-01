@@ -29,11 +29,15 @@ def new_window(asof_d):
     return d25(y, m - 2), d25(y, m - 1), d25(y, m)
 
 def sales_window(asof_d):
-    """Sales month (sales views): from the 25th of the previous month to the 24th of this month. From the 25th on, the sales month is the
-    next calendar month (28 Nov -> December = 25 Nov to 24 Dec). Returns (previous sales month start, this sales month start, next sales month start).
-    The AM views keep the calendar month (new_window above decides which merchants are new or reactivated there)."""
-    nxt = asof_d.replace(day=28) + datetime.timedelta(days=4)      # a day in the next calendar month
-    return new_window(nxt.replace(day=1)) if asof_d.day >= 25 else new_window(asof_d)
+    """Sales month M (sales views, rule from 1 Dec 2026) = the calendar month of the as-of day. A merchant belongs to M when its first pickup
+    (new) or its return (reactivation) falls from the 25th of M-1 up to (not including) the 25th of M; its numbers count from the 25th of M-1
+    to the LAST DAY of M (sales_month_end). Example: November = new from 25 Oct to 24 Nov, counted from 25 Oct to 30 Nov.
+    Returns (previous sales month's cohort start, this cohort start, this cohort end exclusive) = new_window(as-of day)."""
+    return new_window(asof_d)
+
+def sales_month_end(asof_d):
+    """Last day the sales month of the as-of day counts pickups: the last day of the as-of day's calendar month."""
+    return (asof_d.replace(day=28) + datetime.timedelta(days=4)).replace(day=1) - datetime.timedelta(days=1)
 
 def working_days(d0, d1):
     """Working days from d0 to d1, both included (Fridays excluded)."""
@@ -41,13 +45,16 @@ def working_days(d0, d1):
 
 def sales_month_info(asof_d, sales_asof=None):
     """Dates and working days of the sales month that holds the as-of day (used by every sales view).
-    sales_asof: the last day with sales numbers (a past sales month is complete: its 24th)."""
-    spw0, sw0, sw1 = sales_window(sales_asof or asof_d)          # a past month's payload passes its sales month's 24th (SALES_ASOF)
-    if sales_asof: asof_d = min(sales_asof, sw1 - datetime.timedelta(days=1))
-    label = (sw1 - datetime.timedelta(days=1)).strftime('%B %Y')
-    return dict(label=label, start=str(sw0), end=str(sw1 - datetime.timedelta(days=1)), prevStart=str(spw0), prevEnd=str(sw0 - datetime.timedelta(days=1)),
-                prevLabel=(sw0 - datetime.timedelta(days=1)).strftime('%B %Y'),
-                wdElapsed=working_days(sw0, asof_d), wdFull=working_days(sw0, sw1 - datetime.timedelta(days=1)))
+    sales_asof: the last day with sales numbers (a past sales month is complete: its last day).
+    start .. end = the days the numbers count (25th of M-1 to the last day of M); newFrom .. newTo = the days a first pickup or a return must
+    fall in (25th of M-1 to the 24th of M); prevStart .. prevEnd = last sales month's new-merchant days (the churn base, the reactivation gap)."""
+    d = sales_asof or asof_d                                     # a past month's payload passes its last day (SALES_ASOF)
+    spw0, sw0, sw1 = sales_window(d); end = sales_month_end(d)
+    if sales_asof: asof_d = min(sales_asof, end)
+    day = datetime.timedelta(days=1)
+    return dict(label=end.strftime('%B %Y'), start=str(sw0), end=str(end), newFrom=str(sw0), newTo=str(sw1 - day),
+                prevStart=str(spw0), prevEnd=str(sw0 - day), prevLabel=(sw0 - day).strftime('%B %Y'),
+                wdElapsed=working_days(sw0, asof_d), wdFull=working_days(sw0, end))
 
 _pwa = DATA / 'prev_window_active.json'                              # sql/pull_prev_window_active.sql
 PREV_WIN_ACTIVE = set(json.load(open(_pwa))) if _pwa.exists() else set()

@@ -101,7 +101,7 @@ function leadScope(kind, ent) {
   return { ...mem, rows, sc, g: sc.g, groupBy };
 }
 // where a pickups figure stands against its goal (the monthly target of the targets sheet, factor 1).
-// sales = true: a sales rep's (or sales-only team's) new pickups, measured on the sales month (25th to 24th) and its working days.
+// sales = true: a sales rep's (or sales-only team's) new pickups, measured on the sales month (25th of last month to the month end) and its working days.
 function leadStanding(actual, target, factor, sales) {
   if (!target) return null;
   const full = sales ? SALES_M.wdFull : DATA.wdFull, elapsed = sales ? SALES_M.wdElapsed : DATA.wdElapsed, remaining = Math.max(0, full - elapsed);

@@ -7,12 +7,14 @@ const DATA = __DATA__; // injected by scripts/assemble.py from data/new_data_oct
 const NEW_DM = (iso) => parseInt(iso.slice(8), 10) + " " + ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][parseInt(iso.slice(5, 7), 10) - 1];
 const NEW_PHRASE = DATA.newFrom ? "first pickup " + NEW_DM(DATA.newFrom) + " – " + NEW_DM(DATA.newTo) : "first pickup this month";
 const NEW_RULE = "first pickup from the 25th of last month up to the 25th of this month";
-// Sales month (every sales view): from the 25th of last month to the 24th of this month; from the 25th on it is the next month
-// (DATA.sales, written by scripts/build_tracker_data.py). AM views keep the calendar month. Older payloads fall back to the new-merchant window.
+// Sales month M (every sales view, rule from 1 Dec 2026) = the calendar month of the as-of day. New merchants and reactivations: first pickup /
+// return from the 25th of M-1 to the 24th of M (SALES_M.newFrom .. newTo); their numbers count from the 25th of M-1 to the last day of M
+// (SALES_M.start .. end). DATA.sales is written by scripts/build_tracker_data.py. Older payloads fall back to the new-merchant window.
 const SALES_M = DATA.sales || { label: DATA.month, start: DATA.newFrom, end: DATA.newTo, wdElapsed: DATA.wdElapsed, wdFull: DATA.wdFull, prevStart: null, prevEnd: null, prevLabel: "last month", targetsMonth: null };
 const SALES_PERIOD = SALES_M.start ? NEW_DM(SALES_M.start) + " – " + NEW_DM(SALES_M.end) : "this month";
+const SALES_NEW_PERIOD = SALES_M.newFrom ? NEW_DM(SALES_M.newFrom) + " – " + NEW_DM(SALES_M.newTo) : SALES_PERIOD;   // first pickup / return days
 const SALES_PREV_PERIOD = SALES_M.prevStart ? NEW_DM(SALES_M.prevStart) + " – " + NEW_DM(SALES_M.prevEnd) : "last month";
-const SALES_NEW_PHRASE = "first pickup " + SALES_PERIOD;
+const SALES_NEW_PHRASE = "first pickup " + SALES_NEW_PERIOD;
 const SALES_TARGETS_NOTE = (() => {   // when the targets table has no row yet for the sales month, the targets of the previous month are used
   if (!SALES_M.targetsMonth || !SALES_M.label) return "";
   const lbl = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"][parseInt(SALES_M.targetsMonth.slice(5, 7), 10) - 1] + " " + SALES_M.targetsMonth.slice(0, 4);
@@ -20,7 +22,7 @@ const SALES_TARGETS_NOTE = (() => {   // when the targets table has no row yet f
 })();
 // Month filter of the home views (current month + the 3 months before). The loader (scripts/assemble.py) builds the app from the payload of
 // the chosen month: "cur" = the current payload, any other key = a past month (dist/payload-<key>.json, built by scripts/build_history.py).
-// __P.history = [{key, am, sales}]: am = the AM month label (calendar month), sales = the sales month label (25th to 24th); null = not offered there.
+// __P.history = [{key, am, sales}]: am = the AM month label, sales = the sales month label (the same month name); null = not offered there.
 const MONTH_KEY = __P.monthKey || "cur";
 const IS_HISTORY = MONTH_KEY !== "cur";
 const MONTH_LIST = Array.isArray(__P.history) ? __P.history : [];

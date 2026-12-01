@@ -251,7 +251,8 @@ await cw('Month'); t = txt();
 check('month / previous month: Oct 1–15 vs Sep 1–15 (not the full month)', t.includes('Oct 1–15 · current') && t.includes('Sep 1–15') && t.includes(XP.th.td.vol.toLocaleString('en-US')) && t.includes(XP.th.ptd.vol.toLocaleString('en-US')) && t.includes('not with the full month'));
 const mSel = Array.from(document.querySelectorAll('select')).find((x) => Array.from(x.options).some((o) => o.value === 'dsr'));
 setSel(mSel, 'dsr'); await sleep(120); t = txt();
-check('DSR is NOT aggregated over a partial period (month-to-date): explanation instead of numbers', t.includes('only shown for complete periods') && !t.includes(XP.th.td.dsr.toFixed(1) + '%') && !t.includes(XP.th.ptd.dsr.toFixed(1) + '%'));
+// (the previous month's same-days DSR can equal its full-month DSR shown in the comparison table, e.g. Oct 1-30 vs Oct 1-31, so only the running month's value is checked)
+check('DSR is NOT aggregated over a partial period (month-to-date): explanation instead of numbers', t.includes('only shown for complete periods') && !t.includes(XP.th.td.dsr.toFixed(1) + '%'));
 await cw('Week'); await cw('Previous week'); t = txt();
 check('DSR is NOT aggregated over a partial week either', t.includes('only shown for complete periods'));
 await cw('Day'); await cw('Same weekday last week'); t = txt();
