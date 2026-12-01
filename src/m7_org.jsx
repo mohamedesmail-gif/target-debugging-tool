@@ -151,9 +151,9 @@ function BrandMark() {
   return <span aria-hidden="true" style={{ width: 30, height: 30, borderRadius: 10, background: COLORS.brand, color: "#fff", display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><Target size={17} strokeWidth={2} /></span>;
 }
 // ---------- Month filter (home views): the current month and the 3 months before ----------
-// Every level lists the month name only (e.g. "November 2026"): the AM month (1st to last day) and the sales month of the same name (new from
-// the 25th of the month before to the 24th, counted to the last day) share it. A past month is a closed month: owners at the end of that month,
-// today's team structure.
+// Every level lists the month name only (e.g. "November 2026"). AM, VP, heads and team leaders: calendar months (1st to last day).
+// Sales level: sales months (new from the 25th of the month before to the 24th, counted to the last day); from the 25th on the current sales
+// month is the next month. A past month: owners at the end of that month, today's team structure.
 function monthOptions(current) {
   const salesSide = current === "sales";
   return MONTH_LIST.filter((e) => (salesSide ? e.sales : e.am)).map((e) => ({ key: e.key, label: salesSide ? e.sales : e.am }));
@@ -168,7 +168,7 @@ function MonthPicker({ current }) {
       <select data-testid="month-select" aria-label="Month" value={opts.some((o) => o.key === MONTH_KEY) ? MONTH_KEY : "cur"} onChange={(e) => MONTH_SET(e.target.value)} style={{ ...UI.input, fontWeight: 600, cursor: "pointer" }}>
         {opts.map((o) => <option key={o.key} value={o.key}>{o.label}{o.key === "cur" ? " (current)" : ""}</option>)}
       </select>
-      <InfoTip text="See the home view of an earlier month (up to 3 months back). AM views use the calendar month (1st to last day). Sales views use the sales month of the same name: new merchants and reactivations from the 25th of the month before to the 24th, their numbers counted to the last day of the month. A past month is closed: numbers for the whole month, merchants with the owner they had at the end of that month, targets from the targets table of that month ('no target' when the table has none), today's team structure. Live, Daily analysis, the portfolio overview and the merchant profile always show the current month." />
+      <InfoTip text="See the home view of an earlier month (up to 3 months back). AM, VP, Heads and Team leaders use the calendar month (1st to last day). The Sales level uses the sales month: new merchants and reactivations from the 25th of the month before to the 24th, their numbers counted to the last day of the month; from the 25th on the current sales month is the next month. A past month is closed: numbers for the whole month, merchants with the owner they had at the end of that month, targets from the targets table of that month ('no target' when the table has none), today's team structure. Live, Daily analysis, the portfolio overview and the merchant profile always show the current month." />
     </label>
   );
 }
@@ -176,7 +176,8 @@ function HistoryBanner({ current }) {
   if (!IS_HISTORY) return null;
   const e = MONTH_LIST.find((x) => x.key === MONTH_KEY) || {};
   const salesSide = current === "sales";
-  const text = salesSide ? "Closed sales month " + (e.sales || SALES_M.label) + ": " + SALES_PERIOD + "."
+  const running = salesSide && SALES_M.end && DATA.asOf < SALES_M.end;   // a sales month seen before its last day (e.g. November on 27 Nov)
+  const text = salesSide ? (running ? "Sales month " : "Closed sales month ") + (e.sales || SALES_M.label) + ": new " + SALES_NEW_PERIOD + ", counted " + SALES_PERIOD + (running ? " (data to " + NEW_DM(DATA.asOf) + ")" : "") + "."
     : "Closed month " + (e.am || DATA.month) + ": " + AM_PERIOD + (current !== "am" ? " · sales month " + SALES_PERIOD : "") + ".";
   return (
     <div data-testid="history-banner" role="status" style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", margin: "-8px 0 16px", padding: "9px 14px", borderRadius: 12, background: COLORS.panel, border: `1px solid ${COLORS.panelBorder}`, fontSize: 12.5, color: COLORS.text }}>

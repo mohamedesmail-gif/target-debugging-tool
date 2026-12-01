@@ -7,9 +7,10 @@ const DATA = __DATA__; // injected by scripts/assemble.py from data/new_data_oct
 const NEW_DM = (iso) => parseInt(iso.slice(8), 10) + " " + ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][parseInt(iso.slice(5, 7), 10) - 1];
 const NEW_PHRASE = DATA.newFrom ? "first pickup " + NEW_DM(DATA.newFrom) + " – " + NEW_DM(DATA.newTo) : "first pickup this month";
 const NEW_RULE = "first pickup from the 25th of last month up to the 25th of this month";
-// Sales month M (every sales view, rule from 1 Dec 2026) = the calendar month of the as-of day. New merchants and reactivations: first pickup /
-// return from the 25th of M-1 to the 24th of M (SALES_M.newFrom .. newTo); their numbers count from the 25th of M-1 to the last day of M
-// (SALES_M.start .. end). DATA.sales is written by scripts/build_tracker_data.py. Older payloads fall back to the new-merchant window.
+// Sales month M (every sales view, rule from 1 Dec 2026): new merchants and reactivations with a first pickup / return from the 25th of M-1
+// to the 24th of M (SALES_M.newFrom .. newTo); their numbers count from the 25th of M-1 to the last day of M (SALES_M.start .. end).
+// The current sales month is the one whose 25th-to-24th window holds the as-of day: from the 25th on it is the next month.
+// DATA.sales is written by scripts/build_tracker_data.py. Older payloads fall back to the new-merchant window.
 const SALES_M = DATA.sales || { label: DATA.month, start: DATA.newFrom, end: DATA.newTo, wdElapsed: DATA.wdElapsed, wdFull: DATA.wdFull, prevStart: null, prevEnd: null, prevLabel: "last month", targetsMonth: null };
 const SALES_PERIOD = SALES_M.start ? NEW_DM(SALES_M.start) + " – " + NEW_DM(SALES_M.end) : "this month";
 const SALES_NEW_PERIOD = SALES_M.newFrom ? NEW_DM(SALES_M.newFrom) + " – " + NEW_DM(SALES_M.newTo) : SALES_PERIOD;   // first pickup / return days

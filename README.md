@@ -53,7 +53,8 @@ Every view starts with a Live block (parcels created and picked up today, from `
 
 ## Latest changes (Dec 1)
 - Sales views: new sales month rule. Sales month M = the calendar month of the data. A merchant belongs to M when its first pickup (new) or its return (reactivation) is from the 25th of M-1 to the 24th of M; its numbers count from the 25th of M-1 to the last day of M (November = new 25 Oct – 24 Nov, counted 25 Oct – 30 Nov). See docs/METRICS.md, "Periods".
-- Month filter: every level shows the month name only ("November 2026"), no "· sales …" part; the sales-only months are gone.
+- The current sales month follows the 25th rule: from the 25th it is the next month (data to 30 Nov: December, from 25 Nov). The Sales level's month filter lists sales months (December, November, October, September); every other level keeps calendar months (November, October, September, August).
+- Month filter: every level shows the month name only ("November 2026"), no "· sales …" part.
 - `scripts/render_sql.py --people-month`: the names of a past month when `--to` is the 1st of the next month.
 
 ## Latest changes (Nov 29)

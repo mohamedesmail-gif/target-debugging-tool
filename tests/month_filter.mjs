@@ -45,7 +45,7 @@ check('payload lists the months: current + 3 for the AM views and + 3 for the sa
 createRoot(document.getElementById('root')).render(React.createElement(TT, { payload: PAYLOAD })); await sleep(300);
 check('VP view: a Month filter with the calendar months (the current one first)', !!monthSel() && opts().map((o) => o[0]).join() === AM_KEYS.join() && opts()[0][1].includes('(current)'), JSON.stringify(opts()));
 check('VP view: each option is the month name only (no "· sales ..." part)', opts().every((o, i) => o[1].replace(' (current)', '') === H.filter((e) => e.am)[i].am), JSON.stringify(opts()));
-check('the sales month of each key has the same name as its AM month (sales month M = new from the 25th of M-1 to the 24th, counted to the end of M)', H.every((e) => !e.am || !e.sales || e.am === e.sales), JSON.stringify(H));
+check('a past month key has the same name for its AM month and its sales month (sales month M = new from the 25th of M-1 to the 24th, counted to the end of M)', H.slice(1).every((e) => !e.am || !e.sales || e.am === e.sales), JSON.stringify(H));
 const vpText0 = document.querySelector('.tt-wrap') ? document.querySelector('.tt-wrap').textContent : txt();
 const k1 = AM_KEYS[1], e1 = H.find((e) => e.key === k1), P1 = JSON.parse(fs.readFileSync(new URL('../dist/payload-' + k1 + '.json', import.meta.url), 'utf8'));
 await pick(k1);

@@ -46,12 +46,13 @@ Fashion head fresh-sales target 27,600 vs 23,000 for the five listed Fashion sal
 - The mart's Oct 5 partial data is in the monthly Oct row; the daily packs end on Oct 4.
 
 ## Periods: sales month vs calendar month (rule from 1 Dec 2026)
-- **Sales views** (the sales rep screen, its portfolio overview and merchant view, and the sales panels inside the team leader and head views) run on the **sales month M = the calendar month of the as-of day**:
+- **Sales views** (the sales rep screen, its portfolio overview and merchant view, and the sales panels inside the team leader and head views) run on the **sales month M**:
   - a merchant belongs to M when its **first pickup** (new) or its **return** (reactivation) falls from the **25th of M-1 to the 24th of M**;
   - its pickups, delivered parcels, revenue and ASP count from the **25th of M-1 to the last day of M**.
   - Example, November 2026: new / back 25 Oct – 24 Nov, counted 25 Oct – 30 Nov (32 working days). A merchant whose first pickup is on 27 Nov belongs to December (counted 25 Nov – 31 Dec).
+  - The **current** sales month is the one whose 25th-to-24th window holds the as-of day, so **from the 25th on it is the next month** (data to 30 Nov: December, 5 of 32 working days). The month before stays in the Sales month filter and keeps counting to its last day.
   - Code: `sales_window()` / `sales_month_end()` / `sales_month_info()` in `scripts/build_tracker_data.py`; the app reads `DATA.sales` (`start` .. `end` = counted days, `newFrom` .. `newTo` = first pickup / return days).
-  - Before 1 Dec 2026 the sales month was the 25th to the 24th and moved to the next month from the 25th (28 Nov was December).
+  - Before 1 Dec 2026 the sales month counted only to the 24th.
 - Reactivation = first pickup before the previous sales month, no pickup in the previous sales month (25th of M-2 to the 24th of M-1), back (pickups) from the 25th of M-1 to the 24th of M. Churn base = last sales month's new merchants (first pickup 25th of M-2 to 24th of M-1); churned = no pickup yet in this sales month (25th of M-1 to the as-of day). Daily average and run rate use the working days from the 25th of M-1 to the last day of M (Fridays excluded).
 - Sales views show only New, Reactivations and Churned merchants (last sales month's new merchants that are still active are not listed), no comparison with last month, and Daily / Weekly views only (weeks are 7-day blocks from the 25th). The Daily analysis button is not shown on the sales view. The Customers and Opportunities tabs are hidden in sales mode (their data is by calendar month).
 - Sales targets come from the targets table of the sales month (`SALES_TARGETS_MONTH`); while that month has no rows, the targets of the AM month are used and the sales views say so.
@@ -59,9 +60,11 @@ Fashion head fresh-sales target 27,600 vs 23,000 for the five listed Fashion sal
 
 ## Month filter (home views, from 28 Nov 2026)
 - Every home view (VP, Heads, Team leaders, Sales, AMs) has a **Month** filter: the current month and the 3 months before. Target cards, Activity analysis, Top 10 / Bottom 10, team tables and merchant detail tables all switch to the chosen month. Live, Daily analysis, the portfolio overview and the merchant profile stay on the current month (in a past month the portfolio and profile screens say "Current month only").
-- Every level lists the **month name only** (for example "November 2026"). The AM month (1st to last day) and the sales month of the same name (new / back from the 25th of the month before to the 24th, counted to the last day) share the name and the key, e.g. October = AM 1–31 Oct + sales new 25 Sep – 24 Oct, counted 25 Sep – 31 Oct.
+- Every level lists the **month name only** (for example "November 2026").
+  - **AMs, VP, Heads, Team leaders:** calendar months (1st to last day).
+  - **Sales level:** sales months, on the 25th rule above. A past key holds both months of the same name, e.g. October = AM 1–31 Oct + sales new 25 Sep – 24 Oct, counted 25 Sep – 31 Oct.
 - A past month is **closed**: numbers for the whole month; merchants in the portfolio of the AM who owned them **at the end of that month** (`public.businesses_monthly_snapshot`, `snapshot_month` = that month); sales cohorts with the sales owner of the snapshot of the month the sales month ended in (live owner when the snapshot has none); targets from `public.commercial_monthly_targets` of that month (no rows = "no target"); **today's team structure** (who reports to whom).
-- Example on 1 Dec 2026 (data to 30 Nov): every level lists November (current), October, September, August. The sales-only keys (`YYYY-MM-sales`) of the old rule are gone.
+- From the 25th on, the current sales month is the next month, so the Sales level also gets the AM month itself as a sales month (key `YYYY-MM-sales`, counted to the as-of day, at most its last day). Example on 1 Dec 2026 (data to 30 Nov): AMs, VP, Heads and Team leaders list November (current), October, September, August; Sales lists December (current), November, October, September.
 - Build: `jobs/refresh_payload.py` step 8 pulls each past month (`sql/pull_roster_history.sql`, `sql/pull_sales_cohorts.sql` with that month's dates, `sql/pull_roster_by_ids.sql`, `sql/pull_prev_window_active.sql`, the targets table) and `scripts/build_history.py` builds `dist/payload-<key>.json` with the same scripts as the current month (`build_tracker_data.py`, `build_derived_data.py`, run with `TT_DATA_DIR=data/history/<key>`). `data/history/index.json` lists the months; `scripts/assemble.py` puts it in `payload.json` as `history`. The app fetches `payload-<key>.json` (next to `payload.json`) the first time a past month is chosen. Set `HISTORY=0` to skip step 8.
 - Month names in labels are worked out at run time from the payload (`CUR_MONTH_NAME`, `PREV_MONTH_NAME`, `CUR_MTD` in `src/tracker.jsx`), so one build of the code serves every month.
 
