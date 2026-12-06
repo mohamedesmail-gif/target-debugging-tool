@@ -83,7 +83,7 @@ const UI = {
 
 // status filter of the merchant detail tables (AM and sales views): the merchant groups of the cards
 const SALES_STATUS_FILTERS = [["all", "All statuses"], ["New", "New"], ["Reactivation", "Reactivations"], ["Churned", "Churned"]];
-const STATUS_FILTERS = [["all", "All statuses"], ["Grower", "Growers"], ["Dropper", "Droppers"], ["Stable", "Stable"], ["Churned", "Churned"], ["New", "New"], ["Reactivation", "Reactivations"]];
+const STATUS_FILTERS = [["all", "All statuses"], ["Grower", "Growers"], ["Dropper", "Droppers"], ["Stable", "Stable"], ["Churned", "Churned"], ["Not activated yet", "Not activated yet"], ["New", "New"], ["Reactivation", "Reactivations"]];
 function StatusFilter({ value, onChange, rows, options }) {   // options: a different status list (the sales views have New / Reactivation / Churned only)
   return (
     <select value={value} onChange={(e) => onChange(e.target.value)} aria-label="Filter by status" style={{ ...UI.input, minWidth: 150, cursor: "pointer" }}>
@@ -117,6 +117,11 @@ const GROWTH_PCT = 60; // fixed growth applied on top of each merchant's previou
 const GROWTH_THRESHOLD_PCT = 15; // +/- this % on MoM avg daily => Grower / Dropper, else Stable
 const ACHIEVEMENT_THRESHOLD = 100; // achievement is always measured against the monthly target of the targets sheet (100%)
 
+// A merchant that never had a parcel picked up: no first pickup date, no pickups this year or this month, no last activity.
+// Shown as "Not activated yet", not as churned (rule from 6 Dec 2026; example IJp9AZ0Pae1jEWTq4MdnQ in Farha Aly Saad's portfolio).
+function neverPicked(m) {
+  return !m.jd && !m.lastActivity && !(m.mtd > 0) && !Object.values(m.monthly || {}).some((v) => v > 0);
+}
 // Per-AM analysis (categories, own targets, hit / missed, growth, totals). Module level so the leadership views can run it for every AM.
 function analyzeAm(amData, workingDays) {
     const days = Math.max(1, Number(workingDays) || 1);
@@ -136,6 +141,8 @@ function analyzeAm(amData, workingDays) {
         category = "New";
       } else if (m.reactivated) {   // 25th-to-25th months: no pickup in the previous window, pickups since the 25th of last month (scripts/build_tracker_data.py)
         category = "Reactivation";
+      } else if (neverPicked(m)) {
+        category = "Not activated yet";   // never picked up: not a churned merchant
       } else if (m.mtdAvgDaily <= 0) {
         category = "Churned";
       } else {
@@ -145,7 +152,7 @@ function analyzeAm(amData, workingDays) {
       // New (this month) and Churned merchants have no meaningful baseline to hold a target
       // against, so target / delta / achievement% / below-own-target are all left undefined
       // rather than calculated against a fabricated or zero target.
-      const hasTarget = category !== "New" && category !== "Churned";
+      const hasTarget = category !== "New" && category !== "Churned" && category !== "Not activated yet";
       const merchantTarget = hasTarget ? (m.monthly[PREV_KEY] * (1 + GROWTH_PCT / 100)) / days : null;
       const deviation = hasTarget ? m.mtdAvgDaily - merchantTarget : null;
       const contribution = hasTarget && merchantTarget ? m.mtdAvgDaily / merchantTarget : null;
@@ -171,7 +178,7 @@ function analyzeAm(amData, workingDays) {
       const runRate = m.mtd + m.mtdAvgDaily * remainingDays;
       // GR % decides the status: +15% or more = Grower, -15% or less = Dropper, in between = Stable. "standing" also holds New and Churned, so the five groups add up to the portfolio.
       const growthStatusG = momPct == null ? null : momPct >= GROWTH_THRESHOLD_PCT ? "Grower" : momPct <= -GROWTH_THRESHOLD_PCT ? "Dropper" : "Stable";
-      const standing = category === "New" ? "New" : category === "Churned" ? "Churned" : category === "Reactivation" ? "Reactivation" : growthStatusG || "Grower";   // the six groups add up to the portfolio
+      const standing = category === "New" ? "New" : category === "Churned" ? "Churned" : category === "Not activated yet" ? "Not activated yet" : category === "Reactivation" ? "Reactivation" : growthStatusG || "Grower";   // the seven groups add up to the portfolio
       return {
         ...m,
         merchantTarget, hasAug, hasTarget, deviation, contribution, category, missedTarget,
@@ -207,6 +214,7 @@ function analyzeAm(amData, workingDays) {
     const newStats = byStatus("New");
     const reactivationStats = byStatus("Reactivation");
     const churnedStats = byStatus("Churned");
+    const notActivatedCount = byStatus("Not activated yet").count;
     const growerCount = merchants.filter((m) => m.standing === "Grower").length;
     const dropperCount = merchants.filter((m) => m.standing === "Dropper").length;
     const stableCount = merchants.filter((m) => m.standing === "Stable").length;
@@ -227,7 +235,7 @@ function analyzeAm(amData, workingDays) {
       days, target, base, avgDailyTarget, thresholdDailyTarget: thresholdTotal,
       merchants, totalActualMtdDaily, totalActualMtdPickups, achievementPct, targetProgressPct, remainingDaily,
       elapsedDays, remainingDays, estimatedTotal, estimatedPct, bottomUpDailyTarget,
-      existingStats, newStats, reactivationStats, churnedStats, growerCount, dropperCount, stableCount, churnedCount, newCount, reactivationCount,
+      existingStats, newStats, reactivationStats, churnedStats, growerCount, dropperCount, stableCount, churnedCount, notActivatedCount, newCount, reactivationCount,
       gapToThresholdPct, gapToThresholdAbs, missedBreakdown,
     };
 }
@@ -318,12 +326,13 @@ export default function TargetTracker({ session: hostSession, onSignOut } = {}) 
         </div>
 
         {/* Growers / droppers / stable by GR % */}
-        <SectionLabel>Merchants &middot; growers, droppers, stable, churned, new, reactivations (adds up to {amData.base})</SectionLabel>
+        <SectionLabel>Merchants &middot; growers, droppers, stable, churned, not activated yet, new, reactivations (adds up to {amData.base})</SectionLabel>
         <div className="tt-kpis" style={{ ...UI.card, display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 160px), 1fr))", gap: 12, marginBottom: 22 }}>
           <StatCard label="Growers" value={analysis.growerCount} sub={`${fmt((analysis.growerCount / (analysis.base || 1)) * 100, 0)}% of merchants \u00b7 GR +15% or more`} accent={COLORS.teal} />
           <StatCard label="Droppers" value={analysis.dropperCount} sub={`${fmt((analysis.dropperCount / (analysis.base || 1)) * 100, 0)}% of merchants \u00b7 GR -15% or less`} accent={COLORS.coral} />
           <StatCard label="Stable" value={analysis.stableCount} sub={`${fmt((analysis.stableCount / (analysis.base || 1)) * 100, 0)}% of merchants \u00b7 GR between -15% and +15%`} accent={COLORS.blue} />
           <StatCard label="Churned" value={analysis.churnedCount} sub={`${fmt((analysis.churnedCount / (analysis.base || 1)) * 100, 0)}% of merchants \u00b7 no pickups this month yet`} accent={COLORS.slate} />
+          <StatCard label="Not activated yet" value={analysis.notActivatedCount} sub={`${fmt((analysis.notActivatedCount / (analysis.base || 1)) * 100, 0)}% of merchants \u00b7 no parcel picked up ever`} accent={COLORS.amber} />
           <StatCard label="New" value={analysis.newCount} sub={`${fmt((analysis.newCount / (analysis.base || 1)) * 100, 0)}% of merchants \u00b7 first pickup since the 25th`} accent={COLORS.purple} />
           <StatCard label="Reactivations" value={analysis.reactivationCount} sub={`${fmt((analysis.reactivationCount / (analysis.base || 1)) * 100, 0)}% of merchants \u00b7 back since the 25th`} accent={COLORS.chart} />
         </div>
@@ -513,6 +522,7 @@ function CategoryBadge({ category }) {
     New: { bg: COLORS.purpleDim, fg: COLORS.purple },
     Reactivation: { bg: COLORS.tealDim, fg: COLORS.teal },
     Churned: { bg: COLORS.coralDim, fg: COLORS.coral },
+    "Not activated yet": { bg: COLORS.amberDim, fg: COLORS.amber },
     Active: { bg: COLORS.tealDim, fg: COLORS.teal },
   };
   const c = map[category];
@@ -608,7 +618,11 @@ function MerchantDrilldown({ merchant, weight, onOpenProfile }) {
           )}
         </div>
       )}
-      {insight.newThisMonth ? (
+      {merchant.category === "Not activated yet" ? (
+        <div>
+          <strong style={{ color: COLORS.amber }}>Not activated yet</strong> {"\u2014"} this merchant has never had a parcel picked up (no first pickup date, no pickups this year or this month), so it is not counted as churned.
+        </div>
+      ) : insight.newThisMonth ? (
         <div>
           <strong style={{ color: COLORS.purple }}>New merchant</strong> (first pickup {merchant.jd || "\u2014"}). Measured from the 25th of last month: {fmt(merchant.mtd)} pickups{merchant.preNew ? ` (${fmt(merchant.preNew)} of them before the 1st)` : ""}, {fmt(merchant.mtdAvgDaily, 1)} per working day over {merchant.wdMeasured || DATA.wdElapsed} working days. No earlier history to compare yet.
         </div>

@@ -28,6 +28,15 @@ Rate card: always from the table mart.v_pricing_rate_card (plus dim.pricing_tran
          --rate-file + --transit-file + --asof (saved results of sql/pull_pricing_rate_card_packed.sql and sql/pull_pricing_transit_packed.sql).
          The rate card is built by scripts/refresh_pricing.py.
 
+Added on 2026-12-06 (see docs/DATA_SOURCES.md, "Simulator fixes of 2026-12-06"):
+--fees FILE [FILE ...]  saved results of sql/pull_pricing_fee_counts.sql (one per month). Adds the fields ato_att, zone_n, cod_n to every
+         merchant-month record and an "XC" key (extra COD fee per parameter set). A record of a month that has no fee file keeps the old fee
+         calculation; a merchant missing from a fee file gets 0 counts for that month.
+--plan-fees FILE  saved result of sql/pull_pricing_plan_fees.sql: MAX() per plan of the zone fee, extra COD fee, COD fee and allow to open
+         parameters. They replace the values the rate card took from the plan's first row.
+--month-cost FILE --month-cost-from YYYY-MM  saved result of sql/pull_pricing_month_cost.sql: per-account first mile, last mile fixed and
+         packaging materials per order, and the month's network rates, for every month from --month-cost-from on (store.month_cost).
+
 STATUS: the export is produced outside this repo. docs/DATA_SOURCES.md records which of its inputs have no mart
 source; jobs/refresh_payload.py should replace this script once those sources are agreed.
 """
@@ -69,6 +78,8 @@ def strip_cost(store):
     Revenue and ASP still work: they need the rate card and the order mix, not the cost rates.
     """
     store['cost'] = {}                       # per-merchant first mile / last mile fixed / materials
+    store.pop('month_cost', None)            # 2026-12-06: the month's cost from data_dev.gm_merchant_monthly
+    store.pop('month_cost_from', None)
     store['cost_overrides'] = {}             # the owner's saved cost edits
     store['idx']['cost_defaults'] = {}       # network cost rates
     store['idx']['comp_per_order'] = None    # compensation per order
@@ -91,6 +102,83 @@ def strip_cost(store):
                         v[i] = 0
     store['margin'] = False
     return store
+
+
+def read_lines(path):
+    """A saved packed result: a JSON list of lines, a redshift tool result ({"rows": [{bucket, n, packed}]}) or a Metabase result
+    ({"data": {"rows": [[src, bucket, n, packed]]}}). Returns the '~' lines, in bucket order, after checking each bucket's count."""
+    d = json.load(open(path, encoding='utf-8'))
+    if isinstance(d, list) and (not d or isinstance(d[0], str)):
+        return d
+    rows = d['rows'] if 'rows' in d else d['data']['rows']
+    rows = [(int(x['bucket']), int(x['n']), x['packed']) if isinstance(x, dict) else (int(x[1]), int(x[2]), x[3]) for x in rows]
+    out = []
+    for b, n, packed in sorted(rows):
+        part = packed.split('^') if packed else []
+        assert len(part) == n, 'bucket %d of %s: %d lines, expected %d' % (b, path, len(part), n)
+        out += part
+    return out
+
+
+def add_fees(store, files):
+    """2026-12-06: order-level fee counts from public.deliveries (sql/pull_pricing_fee_counts.sql)."""
+    by = {}
+    for f in files:
+        for ln in read_lines(f):
+            a = ln.split('~')
+            assert len(a) == 6, ln[:80]
+            by.setdefault(a[1], {})[a[0]] = (int(a[2]), int(a[3]), int(a[4]), a[5])
+    for k in ('ato_att', 'zone_n', 'cod_n'):
+        if k not in store['fields']:
+            store['fields'].append(k)
+    n_f = len(store['fields'])
+    for mid, by_month in store['m'].items():
+        for mo, rec in by_month.items():
+            if mo not in by:
+                continue                      # no fee file for this month: the old calculation stays
+            ato, zone, cod, xc = by[mo].get(mid, (0, 0, 0, ''))
+            a = list(rec['a'])[:n_f - 3]
+            rec['a'] = a + [ato, zone, cod]
+            rec['XC'] = xc
+    store['fees'] = {'source': 'public.deliveries (sql/pull_pricing_fee_counts.sql)', 'months': sorted(by)}
+    return sorted(by)
+
+
+def add_plan_fees(store, path):
+    """2026-12-06: plan fee parameters, MAX() per plan (sql/pull_pricing_plan_fees.sql). Same code as scripts/refresh_pricing.py."""
+    import refresh_pricing as RP
+    n = RP.apply_plan_fees(store['pricing']['card'], RP.plan_fee_rows(path))
+    store['plan_fees_source'] = 'mart.v_pricing_rate_card, MAX() per plan (sql/pull_pricing_plan_fees.sql)'
+    return n
+
+
+def add_month_cost(store, path, start):
+    """2026-12-06: cost per month from data_dev.gm_merchant_monthly (sql/pull_pricing_month_cost.sql), for months from `start` on."""
+    keep = set(store['name']) | set(store['main'].values())
+    acc = {}
+    for ln in read_lines(path):
+        a = ln.split('~')
+        assert len(a) == 14, ln[:80]
+        mid, mo = a[0], a[1]
+        if mo < start:
+            continue
+        v = [float(x or 0) for x in a[2:]]
+        m = acc.setdefault(mo, {'cost': {}, 'S': [0.0] * 12})
+        m['S'] = [x + y for x, y in zip(m['S'], v)]
+        o = v[0]
+        if o > 0 and mid in keep:
+            m['cost'][mid] = [round(v[4] / o, 6), round(v[5] / o, 6), round(v[6] / o, 6)]
+    out = {}
+    for mo, m in acc.items():
+        o, succ, ret, cod_amt, fm, lmf, mat, lmv, hub, comm, rev, codc = m['S']
+        out[mo] = {'source': 'data_dev.gm_merchant_monthly, period ' + mo + '-01',
+                   'defaults': {'lm_var_per_success': lmv / succ if succ else None, 'hub': hub / o if o else None, 'comm': comm / o if o else None,
+                                'reverse_per_rto': rev / ret if ret else None, 'cod_pct': codc / cod_amt if cod_amt else None,
+                                'fm_per_order_default': fm / o if o else None, 'lm_fixed': lmf / o if o else None, 'mat_per_order_default': mat / o if o else None},
+                   'cost': m['cost'], 'accounts': len(m['cost'])}
+    store['month_cost'] = out
+    store['month_cost_from'] = start
+    return out
 
 
 def build(export_path, keep_ids=None, keep_months=None):
@@ -179,6 +267,10 @@ if __name__ == '__main__':
     ap.add_argument('--rate-file', help='saved result of sql/pull_pricing_rate_card_packed.sql')
     ap.add_argument('--transit-file', help='saved result of sql/pull_pricing_transit_packed.sql')
     ap.add_argument('--asof', help='with --rate-file: max(loaded_at) of mart.v_pricing_rate_card, YYYY-MM-DD')
+    ap.add_argument('--fees', nargs='*', help='saved results of sql/pull_pricing_fee_counts.sql (2026-12-06)')
+    ap.add_argument('--plan-fees', help='saved result of sql/pull_pricing_plan_fees.sql (2026-12-06)')
+    ap.add_argument('--month-cost', help='saved result of sql/pull_pricing_month_cost.sql (2026-12-06)')
+    ap.add_argument('--month-cost-from', default='2026-10', help='first month that uses --month-cost (default 2026-10)')
     a = ap.parse_args()
     if not (a.rate_db or (a.rate_file and a.asof)):
         sys.exit('the rate card must come from mart.v_pricing_rate_card: pass --rate-db, or --rate-file, --transit-file and --asof')
@@ -199,6 +291,13 @@ if __name__ == '__main__':
     store['pricing_source'] = 'mart.v_pricing_rate_card'
     print('rate card: %d plans from mart.v_pricing_rate_card, loaded %s%s'
           % (len(card['plans']), card['asof'], ' · origin dependent prices with no transit cost: %d' % len(skipped) if skipped else ''))
+    if a.plan_fees:
+        print('plan fees: %d plans (MAX per plan)' % add_plan_fees(store, a.plan_fees))
+    if a.fees:
+        print('fee counts: months %s' % ', '.join(add_fees(store, a.fees)))
+    if a.month_cost:
+        mc = add_month_cost(store, a.month_cost, a.month_cost_from)
+        print('month cost: %s' % ', '.join('%s (%d accounts)' % (k, v['accounts']) for k, v in sorted(mc.items())))
     a.no_cost = not a.with_cost
     if a.no_cost:
         store = strip_cost(store)

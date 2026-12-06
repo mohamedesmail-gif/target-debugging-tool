@@ -165,7 +165,8 @@ infos = [
  ('<StatCard label="Growers"', "Merchants whose average pickups per working day so far is at least 15% above the same days of last month (GR % of +15% or more). A merchant with no pickups in the same days of last month and pickups now counts as a grower."),
  ('<StatCard label="Droppers"', "Merchants whose average pickups per working day so far is at least 15% below the same days of last month (GR % of -15% or less), and who still have pickups this month."),
  ('<StatCard label="Stable"', "Merchants whose GR % is between -15% and +15%."),
- ('<StatCard label="Churned"', "Merchants with no pickups yet this month."),
+ ('<StatCard label="Churned"', "Merchants that picked up before, with no pickups yet this month."),
+ ('<StatCard label="Not activated yet"', "Merchants in the portfolio that never had a parcel picked up: no first pickup date and no pickups this year or this month. Until 6 Dec 2026 they were counted as churned."),
  ('<StatCard label="Reactivations"', "Merchants active before, with no pickup in the previous 25th-to-25th month (the 25th of two months ago to the 24th of last month) and pickups again since the 25th of last month; their numbers count from the 25th of last month. Their pickups, revenue and every other number count in the portfolio totals."),
  ('<StatCard label="New"', "Merchants with a first pickup from the 25th of last month up to the 25th of this month. Their pickups, revenue and averages count from the 25th of last month (not from the 1st), and these numbers are part of every total."),
 ]
@@ -319,7 +320,7 @@ function mpAggregateSubset(store, merchants) {
   return { monthly, daily: days || [] };
 }
 function mpSubsetAnalysis(merchants) {
-  return { merchants, growerCount: merchants.filter((m) => m.standing === "Grower").length, dropperCount: merchants.filter((m) => m.standing === "Dropper").length, reactivationCount: merchants.filter((m) => m.standing === "Reactivation").length, stableCount: merchants.filter((m) => m.standing === "Stable").length, churnedCount: merchants.filter((m) => m.category === "Churned").length, newCount: merchants.filter((m) => m.category === "New").length };
+  return { merchants, growerCount: merchants.filter((m) => m.standing === "Grower").length, dropperCount: merchants.filter((m) => m.standing === "Dropper").length, reactivationCount: merchants.filter((m) => m.standing === "Reactivation").length, stableCount: merchants.filter((m) => m.standing === "Stable").length, churnedCount: merchants.filter((m) => m.category === "Churned").length, notActivatedCount: merchants.filter((m) => m.category === "Not activated yet").length, newCount: merchants.filter((m) => m.category === "New").length };
 }
 
 // top merchants of the portfolio for one month and one field (clickable items)""")

@@ -251,7 +251,8 @@ const ACT_GROUPS = [
   ["Grower", "Growers", COLORS.teal, "Merchants whose average pickups per working day so far is at least 15% above the same days of last month. A merchant with no pickups in those days and pickups now counts as a grower."],
   ["Dropper", "Droppers", COLORS.coral, "Merchants whose average pickups per working day so far is at least 15% below the same days of last month, and who still have pickups this month."],
   ["Stable", "Stable", COLORS.blue, "Merchants whose GR % is between -15% and +15%."],
-  ["Churned", "Churned", COLORS.slate, "Merchants with no pickups yet this month. Provisional until month end."],
+  ["Churned", "Churned", COLORS.slate, "Merchants that picked up before, with no pickups yet this month. Provisional until month end."],
+  ["Not activated yet", "Not activated yet", COLORS.amber, "Merchants that never had a parcel picked up: no first pickup date and no pickups this year or this month. Until 6 Dec 2026 they were counted as churned."],
   ["New", "New", COLORS.purple, "Merchants with a first pickup from the 25th of last month up to the 25th of this month. Their pickups, revenue and averages count from the 25th of last month (not from the 1st), and these numbers are part of every total."],
   ["Reactivation", "Reactivations", COLORS.chart, "Merchants active before, with no pickup in the previous 25th-to-25th month (the 25th of two months ago to the 24th of last month) and pickups again since the 25th of last month; their numbers count from the 25th of last month. Their pickups, revenue and every other number count in the portfolio totals."],
 ];

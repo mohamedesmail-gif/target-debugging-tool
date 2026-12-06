@@ -20,6 +20,9 @@ Usage:
     # without a database connection: the results of sql/pull_pricing_rate_card_packed.sql and sql/pull_pricing_transit_packed.sql
     # saved as Metabase result files (as done on 2026-11-29, rate card loaded 2026-11-29 05:15 UTC)
     python3 scripts/refresh_pricing.py --rate-file data/pricing_source/rate_card.json --transit-file data/pricing_source/transit_costs.json
+2026-12-06: the card also carries the plan fee parameters read with MAX() per plan (sql/pull_pricing_plan_fees.sql): zone_fee, xcod_min,
+codfee_on, codfee, and the MAX() values of ato, ato_on, xcod, xcod_lim, xcod_on (replacing the first-row values). With a database connection
+they are read every run; with --rate-file give --plan-fees (saved result of that query), otherwise the pack's current fee parameters are kept.
 STATUS: the logic is tested on rows shaped like the view (tests/test_refresh_pricing.py). The file input was run on 2026-11-29.
 The direct database connection (fetch) has NOT been run from the build sandbox (no warehouse credentials there).
 """
@@ -112,6 +115,54 @@ def compare(old_plans, new_plans):
     return only_old, only_new, sorted(diff)
 
 
+PLAN_FEE_KEYS = ('zone_fee', 'xcod_min', 'codfee_on', 'codfee')
+
+
+def apply_plan_fees(card, rows):
+    """2026-12-06: fee parameters per plan, MAX() over the plan's rate card rows (sql/pull_pricing_plan_fees.sql) -> into the card.
+    Plans missing from rows get no zone fee and no COD fee. Returns the number of plans in rows."""
+    pf = {r['plan']: r for r in rows}
+    for name, c in card.items():
+        r = pf.get(name)
+        if not r:
+            c.update({'zone_fee': 0.0, 'codfee_on': False, 'codfee': 0.0, 'xcod_min': 0.0})
+            continue
+        c.update({'zone_fee': float(r['zone_fee'] or 0), 'xcod_on': bool(int(r['xcod_on'])), 'xcod': float(r['xcod_pct'] or 0),
+                  'xcod_lim': float(r['xcod_thr'] or 0), 'xcod_min': float(r['xcod_min'] or 0), 'codfee_on': bool(int(r['codfee_on'])),
+                  'codfee': float(r['codfee'] or 0), 'ato_on': bool(int(r['ato_on'])), 'ato': float(r['ato'] or 0)})
+    return len(pf)
+
+
+def keep_plan_fees(card, old_card):
+    """No plan fee rows this run: keep the fee parameters the pack already has (the MAX() values from the last run)."""
+    for name, c in card.items():
+        o = (old_card or {}).get(name) or {}
+        if 'zone_fee' in o:
+            for k in PLAN_FEE_KEYS + ('ato', 'ato_on', 'xcod', 'xcod_lim', 'xcod_on'):
+                c[k] = o[k]
+
+
+def plan_fee_rows(path):
+    """Saved result of sql/pull_pricing_plan_fees.sql: a list of rows, {"rows": [...]} or a Metabase result."""
+    d = json.load(open(path, encoding='utf-8'))
+    if isinstance(d, dict) and 'data' in d:
+        cols = [c['name'] for c in d['data']['cols']]
+        return [dict(zip(cols, row)) for row in d['data']['rows']]
+    return d['rows'] if isinstance(d, dict) else d
+
+
+def fetch_plan_fees():
+    import redshift_connector
+    conn = redshift_connector.connect(host=os.environ['REDSHIFT_HOST'], database=os.environ['REDSHIFT_DB'],
+                                      user=os.environ['REDSHIFT_USER'], password=os.environ['REDSHIFT_PASSWORD'])
+    cur = conn.cursor()
+    cur.execute((ROOT / 'sql' / 'pull_pricing_plan_fees.sql').read_text(encoding='utf-8'))
+    cols = [d[0] for d in cur.description]
+    rows = [dict(zip(cols, row)) for row in cur.fetchall()]
+    conn.close()
+    return rows
+
+
 def fetch():
     import redshift_connector
     conn = redshift_connector.connect(host=os.environ['REDSHIFT_HOST'], database=os.environ['REDSHIFT_DB'],
@@ -162,6 +213,7 @@ def main():
     ap.add_argument('--rate-file', help='saved result of sql/pull_pricing_rate_card_packed.sql (instead of a database connection)')
     ap.add_argument('--transit-file', help='saved result of sql/pull_pricing_transit_packed.sql')
     ap.add_argument('--asof', default=None, help='with --rate-file: the date the rate card was loaded (max loaded_at), YYYY-MM-DD')
+    ap.add_argument('--plan-fees', help='with --rate-file: saved result of sql/pull_pricing_plan_fees.sql (2026-12-06)')
     a = ap.parse_args()
     packs = [p for p in (DATA / 'pricing_store.b64', DATA / 'pricing_store_full.b64') if p.exists()]
     if not packs:
@@ -174,6 +226,13 @@ def main():
     else:
         rate, transit = fetch()
     new, skipped = build(rate, transit, first['pricing'].get('card'))
+    if a.rate_file:   # 2026-12-06: plan fee parameters, MAX() per plan
+        if a.plan_fees:
+            print('plan fees: %d plans (file)' % apply_plan_fees(new['card'], plan_fee_rows(a.plan_fees)))
+        else:
+            keep_plan_fees(new['card'], first['pricing'].get('card')); print('plan fees: kept from the pack (no --plan-fees)')
+    else:
+        print('plan fees: %d plans (Redshift)' % apply_plan_fees(new['card'], fetch_plan_fees()))
     only_old, only_new, diff = compare(first['pricing']['plans'], new['plans'])
     print('plans: pack %d, Redshift %d' % (len(first['pricing']['plans']), len(new['plans'])))
     print('only in the pack (will be removed): %d %s' % (len(only_old), only_old[:15]))

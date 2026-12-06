@@ -64,6 +64,7 @@ function simSum(list) {
 function simRefresh(r) {
   r.asp = r.orders > 0 ? r.revenue / r.orders : null;
   if (r.cost) { r.gm2 = r.revenue - r.cost.total; r.gm2pct = r.revenue ? r.gm2 / r.revenue : null; } else { r.gm2 = null; r.gm2pct = null; }
+  PRC_ENG.gm2Before(r);   // 2026-12-06: GM2 before compensation
   return r;
 }
 function simMerge(store, parts) {
@@ -143,7 +144,7 @@ function simPromoDiscount(pool, P) {
 // All the scenarios for one merchant (or one main account with its sub accounts) in one month.
 // o: {types:{plan,rto,promo}, newPlan, colour:{R,Y,G,N} in %, P: promo inputs}
 function simExisting(store, ids, month, o, compMode) {
-  const C = PRC_ENG.costSettings(store, compMode || "month");
+  const C = PRC_ENG.costSettings(store, compMode || "month", month);   // 2026-12-06: the selected month's cost
   const parts = [];
   ids.forEach((id) => { const base = PRC_ENG.baseFor(store, id, month, "id"); if (base) parts.push({ id, base }); });
   if (!parts.length) return null;
@@ -159,20 +160,26 @@ function simExisting(store, ids, month, o, compMode) {
   const act = simSum(parts.map((p) => PRC_ENG.actual(p.base, C)));
   const cur = run(null, 1, null);
   const planX = doPlan ? o.newPlan : null;
-  const s1 = doPlan ? run(planX, 1, null) : cur;
-  const s2 = doRto ? run(planX, 1, colour()) : s1;
-  let s3 = s2, pool = null, pd = null, k = 1;
   const P = o.P;
-  if (doPromo) {
-    const extra = P.target > base.A.orders ? P.target - base.A.orders : 0;
-    let list = parts;
-    if (P.inc === "mix") k = extra ? P.target / base.A.orders : 1;
+  // Monthly order target and incremental orders zone mix: the promo engine's volume (same code). 2026-12-06: the price plan change
+  // uses it too, so every new-plan column is at the target volume. Same mix: every order line x target / current orders.
+  // One zone: the extra orders are added in that drop-off zone (simAugment), and the add-on services follow the order count (simKeepVas).
+  const extra = (doPromo || doPlan) && P.target > base.A.orders ? P.target - base.A.orders : 0;
+  let list = parts, k = 1;
+  if (extra) {
+    if (P.inc === "mix") k = P.target / base.A.orders;
     else {
       const zi = +P.inc, zAll = parts.reduce((t, p) => t + simZoneOrders(p.base, zi), 0);
       list = parts.map((p) => { const sh = zAll > 0 ? simZoneOrders(p.base, zi) / zAll : p.base.A.orders / base.A.orders; return { id: p.id, base: simAugment(store, p.base, extra * sh, zi) }; });
     }
+  }
+  const runV = (plan, col) => { const at = run(plan, k, col, list); if (P.inc !== "mix" && extra > 0 && at) { const ref = run(plan, 1, col); if (ref && ref.orders > 0) simKeepVas(at, ref); } return at; };
+  const s1 = doPlan ? (extra ? runV(planX, null) : run(planX, 1, null)) : cur;
+  const s2 = doRto ? (doPlan && extra ? runV(planX, colour()) : run(planX, 1, colour())) : s1;
+  let s3 = s2, pool = null, pd = null;
+  if (doPromo) {
     s3 = run(planX, k, doRto ? colour() : null, list);
-    if (P.inc !== "mix" && extra > 0 && s3 && s2 && s2.orders > 0) simKeepVas(s3, s2);
+    if (P.inc !== "mix" && extra > 0 && s3 && s2 && s2.orders > 0) simKeepVas(s3, doPlan ? (run(planX, 1, doRto ? colour() : null) || s2) : s2);
     if (P.max > 0 && s3) { pool = simPromoPool(store, list, k, P, s3, (p) => planX || simPlanOf(store, p).plan); pd = simPromoDiscount(pool, P); simApplyTier(s3, pd.total); }
   }
   const anyDisc = doRto || doPromo;
@@ -183,11 +190,12 @@ function simExisting(store, ids, month, o, compMode) {
   else if (doPlan) { cols.push({ name: "New plan: " + o.newPlan, r: s3 }); finName = "New plan"; }
   else if (anyDisc && cur) { cols.push({ name: "Current plan, after discounts", r: s3 }); finName = "Current plan after discounts"; }
   if (doPlan && s1 && s1.missingPriceOrders > 0) notes.push(fmt(s1.missingPriceOrders, 0) + " orders have an order type with no price in the rate card and are left out of shipping revenue.");
-  // accounts in the September 2026 cost file (first mile, last mile fixed, packaging materials); the others use the Cost assumptions defaults
-  const inFile = (p) => !!(store.cost && store.cost[p.id]);
+  // accounts with their own first mile, last mile fixed and packaging materials cost: the September 2026 cost file, or from October 2026
+  // the month's data_dev.gm_merchant_monthly (2026-12-06); the others use the defaults
+  const inFile = (p) => !!PRC_ENG.costOf(store, p.id, month);
   const nFile = parts.filter(inFile).length, fileShare = nFile === parts.length ? "all" : nFile ? "some" : "none";
   const missCost = parts.reduce((t, p) => t + (inFile(p) ? 0 : p.base.A.orders), 0);
-  return { C, parts, base, act, cur, s1, s2, fin: s3, cols, finName, notes, pool, pd, validNew, doPlan, doRto, doPromo, fileShare, missCost, k };
+  return { C, parts, base, act, cur, s1, s2, fin: s3, cols, finName, notes, pool, pd, validNew, doPlan, doRto, doPromo, fileShare, missCost, k, extra, costMonth: C.costMonth };
 }
 
 // ---- small UI pieces ----
@@ -231,6 +239,8 @@ function SimSummary({ cols, canMargin, bench }) {
   const rows = [["Orders", (r) => fmt(r.orders, 0), (a, b) => sd(b.orders - a.orders, 0)], ["Total revenue (EGP per month)", (r) => fmt(r.revenue, 0), (a, b) => sd(b.revenue - a.revenue, 0)],
     ["Total ASP (EGP per order)", (r) => (r.asp == null ? "—" : fmt(r.asp, 2)), (a, b) => (a.asp == null || b.asp == null ? "—" : sd(b.asp - a.asp, 2))]];
   if (canMargin && cols.every((c) => c.r.cost)) rows.push(["Total cost (EGP per month)", (r) => fmt(r.cost.total, 0), (a, b) => sd(b.cost.total - a.cost.total, 0)],
+    ["GM2 before compensation (EGP per month)", (r) => fmt(r.gm2b, 0), (a, b) => sd(b.gm2b - a.gm2b, 0)],
+    ["GM2 before compensation %", (r) => (r.gm2bpct == null ? "—" : pct(r.gm2bpct, 1)), (a, b) => (a.gm2bpct == null || b.gm2bpct == null ? "—" : sd((b.gm2bpct - a.gm2bpct) * 100, 1, " pts"))],
     ["Total GM2 (EGP per month)", (r) => fmt(r.gm2, 0), (a, b) => sd(b.gm2 - a.gm2, 0)],
     ["GM2 per order (EGP)", (r) => (r.orders ? fmt(r.gm2 / r.orders, 2) : "—"), (a, b) => (a.orders && b.orders ? sd(b.gm2 / b.orders - a.gm2 / a.orders, 2) : "—")],
     ["GM2 %", (r) => (r.gm2pct == null ? "—" : pct(r.gm2pct, 1)), (a, b) => (a.gm2pct == null || b.gm2pct == null ? "—" : sd((b.gm2pct - a.gm2pct) * 100, 1, " pts"))]);
@@ -319,7 +329,7 @@ function simPnlRows(kind, margin) {
   R.push({ l: "Total revenue", f: (r) => r.revenue, tot: true });
   R.push({ l: "Shipping fee, before discounts", f: (r) => r.ship, key: true, toggle: "ship" });
   "SRECKPGF".split("").forEach((t) => R.push({ l: T[t], f: (r) => (r.shipT && r.shipT[t]) || 0, grp: "ship", sub: true, hideZero: true }));
-  if (kind !== "new") R.push({ l: "Drop-off zone fees", f: (r) => r.zone || 0, grp: "ship", sub: true, why: "kept as actual" });
+  if (kind !== "new") R.push({ l: "Drop-off zone fees", f: (r) => r.zone || 0, grp: "ship", sub: true, why: "zone-fee orders × plan fee" });
   if (kind !== "new") {
     R.push({ l: "Bundles & discounts", f: (r) => r.bundleRev - r.dBundle - r.dRto - r.dPromo - r.dColour - r.dTier - r.dZcod, key: true, toggle: "disc" });
     R.push({ l: "Bundle sales", f: (r) => r.bundleRev, grp: "disc", sub: true, why: "kept as actual" });
@@ -337,29 +347,35 @@ function simPnlRows(kind, margin) {
   R.push({ l: "Next day COD", f: (r) => r.nd || 0, grp: "vas", sub: true });
   if (kind !== "new") R.push({ l: "Extra COD", f: (r) => r.xcod || 0, grp: "vas", sub: true });
   R.push({ l: "Insurance", f: (r) => r.ins || 0, grp: "vas", sub: true, why: kept });
-  if (kind !== "new") R.push({ l: "COD fee", f: (r) => r.codfee || 0, grp: "vas", sub: true, why: kept });
+  if (kind !== "new") R.push({ l: "COD fee", f: (r) => r.codfee || 0, grp: "vas", sub: true });
   R.push({ l: "Packaging materials", f: (r) => r.mat || 0, grp: "vas", sub: true, why: kept });
   if (kind !== "new") {
     R.push({ l: "Packaging delivery", f: (r) => r.matdel || 0, grp: "vas", sub: true, why: kept });
     R.push({ l: "Pickup fees", f: (r) => r.pickup || 0, grp: "vas", sub: true, why: kept });
   }
   if (!margin) return R;
+  // 2026-12-06: GM2 before compensation sits above the compensation cost, so compensation is deducted after it
   R.push({ sec: "Cost" });
-  R.push({ l: "Total cost", f: (r) => r.cost.total, tot: true, toggle: "cost" });
+  R.push({ l: "Cost before compensation", f: (r) => r.cost.total - r.cost.comp, tot: true, toggle: "cost" });
   [["fm", "First mile"], ["mm", "Middle mile"], ["lmFixed", "Last mile, fixed"], ["lmVar", "Last mile, variable"], ["hub", "Hub"], ["comm", "Communication"],
-    ["reverse", "Reverse (returns)"], ["cod", "Cash collection"], ["materials", "Packaging materials"], ["comp", "Compensation"]].forEach(([k, l]) => R.push({ l, f: (r) => r.cost[k], grp: "cost", src: k }));
+    ["reverse", "Reverse (returns)"], ["cod", "Cash collection"], ["materials", "Packaging materials"]].forEach(([k, l]) => R.push({ l, f: (r) => r.cost[k], grp: "cost", src: k }));
   R.push({ sec: "Profit" });
+  R.push({ l: "GM2 before compensation", f: (r) => r.gm2b, tot: true, sign: true });
+  R.push({ l: "GM2 before compensation %", f: (r) => r.gm2bpct, isPct: true, sign: true });
+  R.push({ l: "Compensation", f: (r) => -r.cost.comp, src: "comp", why: "deducted after GM2 before compensation" });
   R.push({ l: "GM2", f: (r) => r.gm2, tot: true, sign: true });
   R.push({ l: "GM2 %", f: (r) => r.gm2pct, isPct: true, sign: true, key: true });
   return R;
 }
 // Where a cost line comes from. fileShare: the share of the accounts that are in the September 2026 cost file ("all", "some", "none").
-function simCostSource(key, kind, fileShare) {
+// costMonth (2026-12-06): the month whose data_dev.gm_merchant_monthly cost is used (from October 2026), else null.
+function simCostSource(key, kind, fileShare, costMonth) {
   if (key === "comp") return kind === "new" ? "Cost assumptions" : "Metabase";
+  if (costMonth && kind !== "new") return key === "mm" ? "Cost assumptions" : "P&L table " + costMonth;
   if (["fm", "lmFixed", "materials"].indexOf(key) < 0 || kind === "new" || fileShare === "none") return "Cost assumptions";
   return fileShare === "some" ? "File + Cost assumptions" : "File";
 }
-function SimPnl({ cols, kind = "plan", margin = true, fileShare = "all" }) {
+function SimPnl({ cols, kind = "plan", margin = true, fileShare = "all", costMonth = null }) {
   const [view, setView] = useState("tot");
   const [open, setOpen] = useState({});
   const specs = simPnlRows(kind, margin && cols.every((c) => c.r.cost));
@@ -383,7 +399,7 @@ function SimPnl({ cols, kind = "plan", margin = true, fileShare = "all" }) {
       <span>
         {x.toggle && <span aria-hidden="true" style={{ display: "inline-block", width: 14 }}>{open[x.toggle] ? "▾" : "▸"}</span>}{x.l}
         {x.why && <span style={{ marginLeft: 6, fontSize: 11, color: COLORS.textFaint }}>{x.why}</span>}
-        {x.src && <span style={{ marginLeft: 6, fontSize: 10.5, padding: "1px 6px", borderRadius: 999, background: COLORS.slateDim, color: COLORS.textMuted }}>{simCostSource(x.src, kind, fileShare)}</span>}
+        {x.src && <span style={{ marginLeft: 6, fontSize: 10.5, padding: "1px 6px", borderRadius: 999, background: COLORS.slateDim, color: COLORS.textMuted }}>{simCostSource(x.src, kind, fileShare, costMonth)}</span>}
       </span>);
     body.push(
       <tr key={x.l + i} data-pl-row={x.l} data-pl-grp={x.grp || ""} style={{ borderTop: x.tot ? `2px solid ${COLORS.panelBorder2}` : `1px solid ${COLORS.panelBorder}`, cursor: x.toggle ? "pointer" : "default" }}
@@ -409,7 +425,7 @@ function SimPnl({ cols, kind = "plan", margin = true, fileShare = "all" }) {
   );
 }
 function SimBench({ res, C }) {
-  if (!res || res.gm2pct == null) return null;
+  if (!res || res.gm2bpct == null) return null;
   return <div style={{ marginTop: 10 }}><PrcGm2Badge res={res} C={C} /></div>;
 }
 
@@ -447,6 +463,17 @@ function SimSearch({ store, viewer, value, onPick }) {
         </div>
       )}
     </div>
+  );
+}
+
+// Monthly order target and incremental orders zone mix (with the current / incremental orders readout). One implementation, shown on the
+// promo engine card and, when the promo engine is not selected, on the price plan change card (2026-12-06). simExisting reads P.target and P.inc.
+function SimVolumeInputs({ sim, P, setPf }) {
+  return (
+    <>
+      <SimField label="Monthly order target" hint={sim ? "Current orders " + fmt(sim.base.A.orders, 0) + " · incremental orders " + fmt(Math.max(0, P.target - sim.base.A.orders), 0) + (P.target > sim.base.A.orders ? " coming from " + (P.inc === "mix" ? "the same mix" : PRC_ENG.ZONE_NAME[+P.inc] + (sim.base.rows.some((x) => (x.t === "C" || x.t === "K" ? x.p : x.s) === +P.inc) ? " (priced like this merchant's " + PRC_ENG.ZONE_NAME[+P.inc] + " orders)" : " (no orders there this month, so the whole mix is moved to it)")) : "") + (P.target && P.target < sim.base.A.orders ? ". The target is below current orders, so volume stays at current." : "") : ""}><input data-testid="sim-target" style={SIM_IN} type="number" min="0" step="100" value={P.target} onChange={(e) => setPf("target", +e.target.value || 0)} /></SimField>
+      <SimField label="Incremental orders zone mix"><select data-testid="sim-inc" style={SIM_IN} value={P.inc} onChange={(e) => setPf("inc", e.target.value)}><option value="mix">Same mix as today</option>{[1, 2, 3, 4, 5, 6, 7].map((z) => <option key={z} value={z}>All to {PRC_ENG.ZONE_NAME[z]}</option>)}</select></SimField>
+    </>
   );
 }
 
@@ -519,7 +546,7 @@ function SimExistingTab({ store, viewer, canMargin, initialId, costVer }) {
             </div>
           )}
           {notes.map((n) => <div key={n} style={{ fontSize: 12, color: COLORS.amber, marginTop: 6 }}>{n}</div>)}
-          {margin && store.margin !== false && sim.missCost > 0 && <div style={{ fontSize: 12, color: COLORS.amber, marginTop: 6 }}>{fmt(sim.missCost, 0)} orders belong to accounts that are not in the cost file. Their first mile, last mile fixed and packaging materials costs use the defaults on the Cost assumptions tab.</div>}
+          {margin && store.margin !== false && sim.missCost > 0 && <div style={{ fontSize: 12, color: COLORS.amber, marginTop: 6 }}>{fmt(sim.missCost, 0)} orders belong to accounts that are not in the {sim.costMonth ? "P&L table (data_dev.gm_merchant_monthly) for " + sim.costMonth + ". Their first mile, last mile fixed and packaging materials costs use that month's averages per order." : "cost file. Their first mile, last mile fixed and packaging materials costs use the defaults on the Cost assumptions tab."}</div>}
           {!types.plan && !types.rto && !types.promo && <div style={{ fontSize: 12.5, color: COLORS.textMuted, marginTop: 6 }}>Choose a simulation type at the top.</div>}
           {types.plan && !sim.validNew && <div style={{ fontSize: 12.5, color: COLORS.textMuted, marginTop: 6 }}>Pick a new plan on the left to simulate the plan change.</div>}
           {types.promo && !(P.max > 0) && <div style={{ fontSize: 12.5, color: COLORS.textMuted, marginTop: 6 }}>Set the max promo orders on the left to see the promo result.</div>}
@@ -533,7 +560,7 @@ function SimExistingTab({ store, viewer, canMargin, initialId, costVer }) {
         {cur && finName && <PrcAspBridge cur={cur} fin={fin} finName={finName} />}
         {cur && <PrcPerOrder cur={cur} fin={finName ? fin : null} finName={finName || ""} />}
         <PrcOrderMix base={sim.base} periodLabel={month} />
-        <SimPnl cols={cols} kind="plan" margin={margin} fileShare={sim.fileShare} />
+        <SimPnl cols={cols} kind="plan" margin={margin} fileShare={sim.fileShare} costMonth={sim.costMonth} />
       </div>
     );
   }
@@ -569,6 +596,7 @@ function SimExistingTab({ store, viewer, canMargin, initialId, costVer }) {
                 <input data-testid="sim-plan" style={SIM_IN} list="sim-plans" value={newPlan} onChange={(e) => setNewPlan(e.target.value)} placeholder="Pick a plan…" autoComplete="off" />
                 <datalist id="sim-plans">{prcPlanList(store, curPlan).map((p) => <option key={p} value={p} />)}</datalist>
               </SimField>
+              {!types.promo && <SimVolumeInputs sim={sim} P={P} setPf={setPf} />}
             </SimCard>
           )}
           {types.promo && (
@@ -583,8 +611,7 @@ function SimExistingTab({ store, viewer, canMargin, initialId, costVer }) {
               <SimField label="Max promo orders"><input style={SIM_IN} type="number" min="0" step="50" value={P.max} onChange={(e) => setPf("max", +e.target.value || 0)} /></SimField>
               <SimField label="Discount type"><select style={SIM_IN} value={P.dtype} onChange={(e) => setP((p) => ({ ...p, dtype: e.target.value, val: e.target.value === "egp" ? 10 : 100 }))}><option value="pct">Percent (%)</option><option value="egp">Fixed EGP per order</option></select></SimField>
               <SimField label={"Discount value (" + (P.dtype === "egp" ? "EGP / order" : "%") + ")"}><input style={SIM_IN} type="number" min="0" value={P.val} onChange={(e) => setPf("val", +e.target.value || 0)} /></SimField>
-              <SimField label="Monthly order target" hint={sim ? "Current orders " + fmt(sim.base.A.orders, 0) + " · incremental orders " + fmt(Math.max(0, P.target - sim.base.A.orders), 0) + (P.target > sim.base.A.orders ? " coming from " + (P.inc === "mix" ? "the same mix" : PRC_ENG.ZONE_NAME[+P.inc] + (sim.base.rows.some((x) => (x.t === "C" || x.t === "K" ? x.p : x.s) === +P.inc) ? " (priced like this merchant's " + PRC_ENG.ZONE_NAME[+P.inc] + " orders)" : " (no orders there this month, so the whole mix is moved to it)")) : "") + (P.target && P.target < sim.base.A.orders ? ". The target is below current orders, so volume stays at current." : "") : ""}><input style={SIM_IN} type="number" min="0" step="100" value={P.target} onChange={(e) => setPf("target", +e.target.value || 0)} /></SimField>
-              <SimField label="Incremental orders zone mix"><select style={SIM_IN} value={P.inc} onChange={(e) => setPf("inc", e.target.value)}><option value="mix">Same mix as today</option>{[1, 2, 3, 4, 5, 6, 7].map((z) => <option key={z} value={z}>All to {PRC_ENG.ZONE_NAME[z]}</option>)}</select></SimField>
+              <SimVolumeInputs sim={sim} P={P} setPf={setPf} />
             </SimCard>
           )}
           <SimCard title={"Customer colour" + (id ? ", " + month : "")}>
@@ -820,7 +847,7 @@ function SimNewTab({ store, canMargin, costVer }) {
           {negSize && <div role="alert" style={{ fontSize: 12.5, color: COLORS.coral, marginTop: 8 }}>The size mix has a negative value. Adjust it so it adds up to 100% without negative values.</div>}
         </SimCard>
         {!(q.orders > 0) && <SimCard><b>Enter orders per month</b><div style={{ fontSize: 12.5, color: COLORS.textMuted, marginTop: 4 }}>The peer reference and the results appear once orders per month is above 0.</div></SimCard>}
-        {r && <SimSummary cols={[{ name: f.plan, r }]} canMargin={margin} bench={margin && r.gm2pct != null ? <SimBench res={r} C={C} /> : null} />}
+        {r && <SimSummary cols={[{ name: f.plan, r }]} canMargin={margin} bench={margin && r.gm2bpct != null ? <SimBench res={r} C={C} /> : null} />}
         {q.orders > 0 && <SimPeerCard store={store} q={q} mixOk={!neg} margin={margin} C={C} onPlan={(pl) => set("plan", pl)} />}
         {q.orders > 0 && <SimPeerKpis store={store} q={q} name={f.name} inds={inds} setInds={setInds} />}
         {q.orders > 0 && !valid && !neg && <SimCard><b>Pick a price plan</b><div style={{ fontSize: 12.5, color: COLORS.textMuted, marginTop: 4 }}>Choose a plan in the merchant profile, or click a plan in the peer reference above.</div></SimCard>}
@@ -909,14 +936,29 @@ function SimCostTab({ store, onChange }) {
       </SimCard>
       <SimCard title="Applied on new merchants" note="Used on the New merchant tab. Last mile fixed cost and compensation are also used for existing merchants that have no figure of their own.">{sec("new")}</SimCard>
       <SimCard title="Applied on existing merchants" note="Used on the Existing merchants simulation tab.">{sec("ex")}</SimCard>
-      <SimCard title="GM2 range" note="The merchant's orders per month picks the expected GM2 %, and the gap to its simulated GM2 % is coloured by the tolerance.">
+      {store.month_cost && Object.keys(store.month_cost).length > 0 && (
+        <SimCard title="Months with their own cost" note={"From " + store.month_cost_from + " on, the Existing merchants tab uses the selected month's cost from the actual P&L table data_dev.gm_merchant_monthly (a month not loaded yet uses the latest one that is). Earlier months use the September 2026 profitability file above. Middle mile always uses the cost per leg above. Only the changes made in this browser apply on top."}>
+          <div style={{ overflowX: "auto" }}>
+            <table data-testid="sim-month-cost" style={{ borderCollapse: "collapse", fontSize: 13 }}>
+              <thead><tr><th style={th}>Month</th><th style={{ ...th, textAlign: "right" }}>Accounts with their own cost</th><th style={{ ...th, textAlign: "right" }}>Last mile variable / successful</th><th style={{ ...th, textAlign: "right" }}>Hub / order</th><th style={{ ...th, textAlign: "right" }}>Communication / order</th><th style={{ ...th, textAlign: "right" }}>Reverse / returned</th><th style={{ ...th, textAlign: "right" }}>Cash collection % of COD</th><th style={{ ...th, textAlign: "right" }}>First mile / order (default)</th><th style={{ ...th, textAlign: "right" }}>Last mile fixed / order (default)</th><th style={{ ...th, textAlign: "right" }}>Packaging materials / order (default)</th></tr></thead>
+              <tbody>{Object.keys(store.month_cost).sort().map((m) => { const d = store.month_cost[m].defaults || {}, n2 = (v) => (v == null ? "—" : fmt(v, 2)); return (
+                <tr key={m} style={{ borderTop: `1px solid ${COLORS.panelBorder}` }}><td style={{ padding: "5px 10px" }}>{m}</td><td style={{ padding: "5px 10px", textAlign: "right", fontFamily: MP_MONO }}>{fmt(store.month_cost[m].accounts || 0, 0)}</td>
+                  {[d.lm_var_per_success, d.hub, d.comm, d.reverse_per_rto].map((v, i) => <td key={i} style={{ padding: "5px 10px", textAlign: "right", fontFamily: MP_MONO }}>{n2(v)}</td>)}
+                  <td style={{ padding: "5px 10px", textAlign: "right", fontFamily: MP_MONO }}>{d.cod_pct == null ? "—" : pct(d.cod_pct, 3)}</td>
+                  {[d.fm_per_order_default, d.lm_fixed, d.mat_per_order_default].map((v, i) => <td key={"d" + i} style={{ padding: "5px 10px", textAlign: "right", fontFamily: MP_MONO }}>{n2(v)}</td>)}</tr>); })}</tbody>
+            </table>
+          </div>
+        </SimCard>
+      )}
+      <SimCard title="GM2 range" note="The merchant's orders per month picks the expected GM2 % (GM2 before compensation), and the gap to its simulated GM2 before compensation % is coloured by the tolerance.">
         <div style={{ display: "flex", flexWrap: "wrap", gap: 24 }}>
           <div>
             <table style={{ borderCollapse: "collapse", fontSize: 13 }}>
-              <thead><tr><th style={th}>Orders a month</th><th style={{ ...th, textAlign: "right" }}>Expected GM2 %</th></tr></thead>
-              <tbody>{PRC_ENG.GM2_RANGE.map((g) => <tr key={g[0]} style={{ borderTop: `1px solid ${COLORS.panelBorder}` }}><td style={{ padding: "5px 10px" }}>{PRC_ENG.gm2RangeLabel(g, true)}</td><td style={{ padding: "5px 10px", textAlign: "right", fontFamily: MP_MONO }}>{pct(g[2], 1)}</td></tr>)}</tbody>
+              <thead><tr><th style={th}>Orders a month</th><th style={{ ...th, textAlign: "right" }}>Expected GM2 %</th><th style={{ ...th, textAlign: "right" }}>Accounts</th></tr></thead>
+              <tbody>{PRC_ENG.GM2_RANGE.map((g) => <tr key={g[0]} data-testid="sim-band" style={{ borderTop: `1px solid ${COLORS.panelBorder}` }}><td style={{ padding: "5px 10px" }}>{PRC_ENG.gm2RangeLabel(g, true)}</td><td style={{ padding: "5px 10px", textAlign: "right", fontFamily: MP_MONO }}>{pct(g[2], 1)}</td>
+                <td style={{ padding: "5px 10px", textAlign: "right", fontFamily: MP_MONO, color: g[3] < 10 ? COLORS.amber : undefined }}>{fmt(g[3], 0)}</td></tr>)}</tbody>
             </table>
-            <div style={{ fontSize: 11.5, color: COLORS.textFaint, marginTop: 6 }}>Fixed: September 2026 actual profit and loss by monthly orders range. Not editable.</div>
+            <div style={{ fontSize: 11.5, color: COLORS.textFaint, marginTop: 6, maxWidth: 420 }}>Fixed, not editable: September 2026 actual profit and loss (data_dev.gm_merchant_monthly) by monthly orders range. GM2 before compensation = revenue minus every cost line except compensation, over all accounts in the range. Accounts in amber: fewer than 10, too few to rely on.</div>
           </div>
           <div>
             <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>GM2 variance tolerance</div>

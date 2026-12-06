@@ -223,11 +223,10 @@ function DailyAnalysisScreen({ nav, spec, onBack }) {
     <div onClick={() => { setTab(k); setOpen(null); setShowAll(false); }} style={{ cursor: "pointer", outline: tab === k ? `2px solid ${accent || COLORS.text}` : "none", borderRadius: 12 }}>
       <OrgCard label={label} info={info} value={value} sub={sub2} accent={accent} />
     </div>);
-  const csv = () => {
+  const download = () => {   // Excel file of the list on screen
     const head = ["Merchant", "Business ID", "AM", "Segment", "Today", "Same day last week", "Baseline per day", "Impact vs baseline", "Month GR %", "Inactive days"];
     const body = list.map((r) => [r.name, r.id, r.am, r.seg, r.v, r.lw == null ? "" : r.lw, Math.round(r.base * 10) / 10, Math.round(r.impact), r.gr == null ? "" : Math.round(r.gr * 1000) / 10, r.inactive == null ? "" : r.inactive]);
-    const text = [head].concat(body).map((row) => row.map((c) => '"' + String(c).replace(/"/g, '""') + '"').join(",")).join("\n");
-    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["﻿" + text], { type: "text/csv;charset=utf-8" })); a.download = "daily_analysis_" + tab + "_" + d + ".csv"; a.click();
+    downloadXlsx("daily_analysis_" + tab + "_" + d + ".xlsx", head, body.map((row) => row.map((c) => (c === "" ? null : c))), "Daily analysis");   // Excel, not CSV (6 Dec 2026)
   };
   const th = { padding: "8px 10px", textAlign: "right", fontSize: 11.5, color: COLORS.textMuted, fontWeight: 600, whiteSpace: "nowrap" };
   const td = { padding: "8px 10px", textAlign: "right", fontFamily: THEME.font, whiteSpace: "nowrap" };
@@ -307,7 +306,7 @@ function DailyAnalysisScreen({ nav, spec, onBack }) {
         {[["all", "All segments"]].concat(segList.map((s) => [s, DA_SEG_LABEL[s]])).map(([k, l]) => (<button key={k} onClick={() => { setSegF(k); setShowAll(false); }} style={UI.pill(segF === k)}>{l}</button>))}
         <span style={{ flex: 1 }} />
         <input value={q} onChange={(e) => { setQ(e.target.value); setShowAll(false); }} placeholder="Search merchant, ID or AM" style={{ padding: "8px 12px", borderRadius: 12, border: `1px solid ${COLORS.panelBorder2}`, fontSize: 12.5, minWidth: 220, background: COLORS.panel }} />
-        <button onClick={csv} style={UI.btnSmall}><Download size={14} strokeWidth={1.75} aria-hidden="true" />Download CSV</button>
+        <button onClick={download} style={UI.btnSmall}><Download size={14} strokeWidth={1.75} aria-hidden="true" />Download Excel</button>
       </div>
       <div style={{ fontSize: 12, color: COLORS.textMuted, marginBottom: 8 }}>{tabInfo[3]}</div>
       <div style={{ ...UI.table, overflowX: "auto" }}>

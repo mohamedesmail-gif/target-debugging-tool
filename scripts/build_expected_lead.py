@@ -24,9 +24,10 @@ for a, _ms in _groups:
         mon = m['monthly']; mavg = m['mtdAvgDaily']
         if m['newThisMonth']: cat = 'New'
         elif m.get('reactivated'): cat = 'Reactivation'     # pickups since the 25th by definition, so never churned
+        elif not m.get('jd') and not m.get('lastActivity') and not m['mtd'] and not any(v > 0 for v in mon.values()): cat = 'Not activated yet'   # never picked up (rule of 6 Dec 2026)
         elif mavg <= 0: cat = 'Churned'
         else: cat = 'Existing'
-        has = cat not in ('New', 'Churned'); tgt = mon[PREVK] * 1.6 / FULL if has else None
+        has = cat not in ('New', 'Churned', 'Not activated yet'); tgt = mon[PREVK] * 1.6 / FULL if has else None
         rev, vas, dl = A[m['id']][0], A[m['id']][1], A[m['id']][2]
         rows[m['id']] = dict(id=m['id'], name=m['name'], am=a['name'], team=a['team'], tl=a['tlId'], head=a['headId'], mtd=m['mtd'], avg=mavg, cat=cat, has=has, tgt=tgt,
                              dev=(mavg - tgt) if has else None, missed=(mavg < tgt) if has else False, ach=(mavg / tgt) if has and tgt else None,

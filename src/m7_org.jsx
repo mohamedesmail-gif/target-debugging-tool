@@ -698,12 +698,12 @@ function AspMerchantTable({ rows, sortKey, sortDir, onSort, amName, target, onOp
   const td = { padding: "9px 14px", textAlign: "right", fontFamily: THEME.font, whiteSpace: "nowrap" };
   const colored = (v) => (v == null ? COLORS.textFaint : v < 0 ? COLORS.coral : COLORS.teal);
   const sub = (t) => <div style={{ fontSize: 9.5, fontWeight: 400, textTransform: "none", letterSpacing: 0, color: COLORS.textFaint }}>{t}</div>;
-  const csvCols = [["name", "Merchant"], ["aspDlv", "Parcels"], ["aspTotal", "Merchant ASP"], ["aspShare", "Parcel Share"], ["aspGapC", "ASP Gap Contribution"], ["aspRevGap", "Revenue Gap to Target"], ["aspGroup", "Merchant Group"]].map(([key, label]) => ({ key, label }));
+  const xlsCols = [["name", "Merchant"], ["aspDlv", "Parcels"], ["aspTotal", "Merchant ASP"], ["aspShare", "Parcel Share"], ["aspGapC", "ASP Gap Contribution"], ["aspRevGap", "Revenue Gap to Target"], ["aspGroup", "Merchant Group"]].map(([key, label]) => ({ key, label }));
   return (
     <div>
       <AspSummary rows={rows} c={c} an={an} />
       <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 6 }}>
-        <button onClick={() => downloadCsvMP("asp_gap_contribution_" + String(amName).replace(/\s+/g, "_") + ".csv", csvCols, el)} style={{ fontSize: 11.5, padding: "6px 12px", borderRadius: 12, border: `1px solid ${COLORS.panelBorder2}`, background: COLORS.panel, color: COLORS.blue, cursor: "pointer" }}>Download table (CSV)</button>
+        <button onClick={() => downloadTableXlsx("asp_gap_contribution_" + String(amName).replace(/\s+/g, "_") + ".xlsx", xlsCols, el)} style={{ fontSize: 11.5, padding: "6px 12px", borderRadius: 12, border: `1px solid ${COLORS.panelBorder2}`, background: COLORS.panel, color: COLORS.blue, cursor: "pointer" }}>Download table (Excel)</button>
       </div>
       <div style={{ ...UI.surface, overflow: "hidden", marginBottom: 10 }}>
         <div style={{ maxHeight: 560, overflow: "auto" }}>
