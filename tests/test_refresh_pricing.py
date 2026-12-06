@@ -27,9 +27,21 @@ for name in {r['plan'] for r in rows}:
     only_old, only_new, diff = R.compare({name: P[name]}, {name: new['plans'][name]})
     if diff:
         bad += 1; print('FAIL plan differs', name)
+    R.keep_plan_fees(new['card'], C)   # 2026-12-06: the MAX() fee parameters are carried over when no plan fee rows are given
     if new['card'][name] != C[name]:
         bad += 1; print('FAIL card differs', name, new['card'][name], C[name])
 print('round trip:', 'ok' if not bad else 'FAILED', '| asof', new['asof'])
+
+# 2026-12-06: plan fee parameters, MAX() per plan, go into the card (values of mart.v_pricing_rate_card, 2026-12-06)
+card = {'EGY-6D': {}, 'EGY-(-1A)': {}, 'AMAZON': {}, 'GONE': {}}
+n = R.apply_plan_fees(card, [
+    {'plan': 'EGY-6D', 'zone_fee': 3, 'xcod_on': 1, 'xcod_pct': 0.01, 'xcod_thr': 3000, 'xcod_min': 0, 'codfee_on': 0, 'codfee': 0, 'ato_on': 0, 'ato': 0},
+    {'plan': 'EGY-(-1A)', 'zone_fee': 0, 'xcod_on': 1, 'xcod_pct': 0.01, 'xcod_thr': 2000, 'xcod_min': 0, 'codfee_on': 0, 'codfee': 0, 'ato_on': 1, 'ato': 7},
+    {'plan': 'AMAZON', 'zone_fee': 0, 'xcod_on': 0, 'xcod_pct': 0.01, 'xcod_thr': 3000, 'xcod_min': 0, 'codfee_on': 1, 'codfee': 7.7, 'ato_on': 0, 'ato': 0}])
+okf = (n == 3 and card['EGY-6D']['zone_fee'] == 3 and card['EGY-(-1A)']['xcod_lim'] == 2000 and card['EGY-(-1A)']['ato'] == 7 and card['EGY-(-1A)']['ato_on']
+       and card['AMAZON']['codfee_on'] and card['AMAZON']['codfee'] == 7.7 and not card['AMAZON']['xcod_on'] and card['GONE']['zone_fee'] == 0 and not card['GONE']['codfee_on'])
+bad += 0 if okf else 1
+print('plan fees:', 'ok' if okf else 'FAILED')
 
 # origin dependent: SuperJet, FXF_SEND, normal = pbf 26 + plbf 59 + transit + service 0 (Redshift 2026-11-16: 100,100,100,120,135,120,145 from pickup sector 1)
 transit = [('SuperJet', 1, d, c) for d, c in zip(range(1, 8), [15, 15, 15, 35, 50, 35, 60])]

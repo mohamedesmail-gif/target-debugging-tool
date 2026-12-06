@@ -77,6 +77,7 @@ function prcApplyLocalCosts(store) {
   const merged = { ...pk, ...lo, mm: { ...(pk.mm || {}), ...(lo.mm || {}) } };
   delete merged.saved;
   store.cost_overrides = merged;
+  store.local_overrides = { ...lo, mm: { ...(lo.mm || {}) } };   // 2026-12-06: only this browser's edits apply on months with their own cost (gm_merchant_monthly)
   return store;
 }
 // o = the browser's overrides ({field: value, mm: {governorate: value}}); null clears them. Returns false when the browser cannot store them.
@@ -92,7 +93,7 @@ function prcHas(store, id) { return !!(store && store.m && store.m[id]); }
 
 // One scenario: the merchant's own month on `plan`. Returns {actual, current, next}.
 function prcRun(store, id, month, plan, scope, compMode) {
-  const C = PRC_ENG.costSettings(store, compMode);
+  const C = PRC_ENG.costSettings(store, compMode, month);
   const base = PRC_ENG.baseFor(store, id, month, scope || "id");
   if (!base) return null;
   const curPlan = store.plan[id];
@@ -112,17 +113,18 @@ function prcPlanList(store, curPlan) {
 function prcDelta(a, b) { return b == null || a == null ? null : b - a; }
 function prcPctChange(a, b) { return !a || b == null ? null : (b - a) / Math.abs(a); }
 
+// 2026-12-06: compares GM2 before compensation, the definition the bands are computed on (sql/gm2_bands_sep2026.sql)
 function PrcGm2Badge({ res, C }) {   // C: cost settings, for the GM2 variance tolerance (editable on the Cost assumptions tab)
-  if (!res || res.gm2pct == null) return null;
+  if (!res || res.gm2bpct == null) return null;
   const band = PRC_ENG.gm2Range(res.orders);
-  const variance = res.gm2pct - band[2];
+  const variance = res.gm2bpct - band[2];
   const tol = PRC_ENG.tolOf(variance, C && C.tolG != null ? C : { tolG: -0.01, tolY: -0.04 });
   const col = tol === "g" ? COLORS.teal : tol === "y" ? COLORS.amber : COLORS.coral;
   const bg = tol === "g" ? COLORS.tealDim : tol === "y" ? COLORS.amberDim : COLORS.coralDim;
   return (
     <div style={{ background: bg, border: `1px solid ${COLORS.panelBorder}`, borderRadius: THEME.radius.tile, padding: "12px 16px", fontSize: 13, lineHeight: 1.5 }}>
-      <strong style={{ color: col }}>GM2 {pct(res.gm2pct, 1)}</strong> against an expected{" "}
-      <strong>{pct(band[2], 1)}</strong> for merchants doing {PRC_ENG.gm2RangeLabel(band, true)} orders a month
+      <strong style={{ color: col }}>GM2 before compensation {pct(res.gm2bpct, 1)}</strong> against an expected{" "}
+      <strong>{pct(band[2], 1)}</strong> for merchants doing {PRC_ENG.gm2RangeLabel(band, true)} orders a month ({fmt(band[3], 0)} account{band[3] === 1 ? "" : "s"} in this range in September 2026{band[3] < 10 ? ", too few to rely on" : ""})
       {" — "}{variance >= 0 ? "above" : (Math.abs(variance) * 100).toFixed(1) + " points below"} the benchmark.
     </div>
   );

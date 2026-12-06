@@ -129,9 +129,33 @@ ok(moved > sample.length / 2, 'changing the plan should move revenue for most me
 }
 
 // ---- 5. the GM2 benchmark bands are well formed ----------------------------
-ok(ENG.gm2Range(2000)[2] === 0.347, 'the 1,001-3,000 band expects 34.7%');
-ok(ENG.gm2Range(100000)[2] === 0.137, 'the 60,001+ band expects 13.7%');
+// 2026-12-06: GM2 before compensation from the September 2026 actual P&L (sql/gm2_bands_sep2026.sql), with the accounts per band
+ok(ENG.gm2Range(2000)[2] === 0.3747, 'the 1,001-3,000 band expects 37.47% (GM2 before compensation)');
+ok(ENG.gm2Range(50000)[2] === 0.0314 && ENG.gm2Range(50000)[3] === 3, 'the 41,001-60,000 band expects 3.14% from 3 accounts');
+ok(ENG.gm2Range(100000)[2] === 0.0974 && ENG.gm2Range(100000)[3] === 2, 'the 60,001+ band expects 9.74% from 2 accounts');
+ok(ENG.GM2_RANGE.every((g, i) => g[3] > 0 && (i === 0 || g[0] === ENG.GM2_RANGE[i - 1][1] + 1)), 'every band has an account count and the bands follow each other');
 ok(ENG.tolOf(-0.005, C) === 'g' && ENG.tolOf(-0.02, C) === 'y' && ENG.tolOf(-0.09, C) === 'r', 'tolerance colours');
+
+// ---- 6. 2026-12-06 fixes: acceptance case Rabih Ecommerce, October 2026 (values checked in public.deliveries) ----
+{
+  const id = 'Mnja4r8cqqzeDIdGUQetV', mo = '2026-10';
+  if (store.m[id] && store.m[id][mo] && store.m[id][mo].XC != null) {
+    const Cm = ENG.costSettings(store, 'month', mo), b = ENG.baseFor(store, id, mo, 'id');
+    const sim = (plan) => ENG.simulate(b, store.pricing, { plan, curPlan: store.plan[id], k: 1, keepRto: true, keepPromo: true }, Cm);
+    const near = (x, y) => Math.abs(x - y) < 0.01;
+    const e6 = sim('EGY-6D'), e1 = sim('EGY-(-1A)'), am = sim('AMAZON');
+    ok(b.A.orders === 23703, 'Rabih Oct 2026 has 23,703 orders');
+    ok(near(e1.ato, 126819) && e1.atoChargedOrders === 18117, 'ATO on EGY-(-1A) = 18,117 orders x 7 = 126,819, got ' + e1.ato);
+    ok(near(e6.zone, 4287) && near(e6.xcod, 90.15) && near(e6.codfee, 0), 'EGY-6D equals actual: zone 4,287, extra COD 90.15, COD fee 0');
+    ok(near(e1.zone, 0) && near(e1.xcod, 457.39), 'EGY-(-1A): zone 0, extra COD 457.39');
+    ok(near(am.codfee, 119804.3), 'AMAZON: COD fee 119,804.30, got ' + am.codfee);
+    if (store.margin !== false) {
+      ok(Cm.costMonth === '2026-10' && ENG.costSettings(store, 'month', '2026-09').costMonth === null, 'October uses its own cost (data_dev.gm_merchant_monthly), September the cost file');
+      ok(near(e1.gm2b - e1.cost.comp, e1.gm2) && near(e1.gm2b, e1.revenue - (e1.cost.total - e1.cost.comp)), 'GM2 before compensation - compensation = GM2');
+    }
+    console.log('  Rabih Oct 2026: ATO %s, zone %s / %s, extra COD %s / %s, COD fee %s', e1.ato, e6.zone, e1.zone, e6.xcod, e1.xcod, am.codfee);
+  } else console.log('  Rabih Oct 2026 acceptance: SKIP (no fee counts in this pack)');
+}
 
 console.log(fail ? '\npricing: %d FAILED' : '\npricing: all checks passed', fail);
 process.exit(fail ? 1 : 0);

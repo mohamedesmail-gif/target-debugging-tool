@@ -51,6 +51,15 @@ The app has no embedded data: `docs/DATA_SOURCES.md` lists every data point and 
 ## Live section (new)
 Every view starts with a Live block (parcels created and picked up today, from `fact.deliveries_live`), above the targets. Feed: `jobs/refresh_live.py` writes `live.json` every minute; the page reads it. Details and rules: `docs/LIVE.md`.
 
+## Latest changes (Dec 6)
+- Pricing simulator, price plan change. Details and checks: `docs/DATA_SOURCES.md`, "Simulator fixes of 2026-12-06".
+  - Allow to open = flagged orders with delivery attempts (or delivered) x the new plan's fee. Drop-off zone fee, COD fee and extra COD fee follow the new plan's rules, from order-level counts in `public.deliveries`.
+  - GM2 before compensation in the P&L (above compensation) and in the summary. The GM2 benchmark uses it.
+  - Monthly order target and incremental orders zone mix on the price plan change (the promo engine's inputs, reused).
+  - GM2 bands recomputed from the September 2026 actual P&L with the accounts per band.
+  - Cost follows the selected month (from October 2026: `data_dev.gm_merchant_monthly`).
+- New SQL: `sql/pull_pricing_fee_counts.sql`, `sql/pull_pricing_plan_fees.sql`, `sql/pull_pricing_month_cost.sql`, `sql/gm2_bands_sep2026.sql`. New script: `scripts/patch_pricing_pack.py`.
+
 ## Latest changes (Dec 1)
 - Sales views: new sales month rule. Sales month M = the calendar month of the data. A merchant belongs to M when its first pickup (new) or its return (reactivation) is from the 25th of M-1 to the 24th of M; its numbers count from the 25th of M-1 to the last day of M (November = new 25 Oct – 24 Nov, counted 25 Oct – 30 Nov). See docs/METRICS.md, "Periods".
 - The current sales month follows the 25th rule: from the 25th it is the next month (data to 30 Nov: December, from 25 Nov). The Sales level's month filter lists sales months (December, November, October, September); every other level keeps calendar months (November, October, September, August).

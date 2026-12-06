@@ -68,11 +68,12 @@ check('VP: summary has cost and GM2 columns, P&L, ASP bridge, EGP per order, pri
   const showAll = Array.from(pnl().querySelectorAll('button')).find((b) => b.textContent === 'Show every line'); click(showAll); await sleep(150);
   const rowsOf = () => { const o = {}; Array.from(pnl().querySelectorAll('tr[data-pl-row]')).forEach((tr) => { let k = tr.getAttribute('data-pl-row'), g = tr.getAttribute('data-pl-grp'); if (g === 'cost' || (g === 'ship' && k !== 'Drop-off zone fees')) k = g + ':' + k; o[k] = Array.from(tr.querySelectorAll('td')).slice(1).map((td) => td.textContent.trim()); }); return o; };   // 'Packaging materials' and 'Cash collection' are both revenue and cost lines: cost lines are 'cost:<label>', order types 'ship:<label>'
   const R = rowsOf(), n = (t) => (t === '—' ? null : Number(t.replace(/[−]/g, '-').replace(/[^0-9.-]/g, '')));
-  const COST = ['First mile', 'Middle mile', 'Last mile, fixed', 'Last mile, variable', 'Hub', 'Communication', 'Reverse (returns)', 'Cash collection', 'Packaging materials', 'Compensation'].map((x) => 'cost:' + x);
+  // 2026-12-06: 9 cost lines before compensation, then GM2 before compensation, then compensation (shown as a negative line), then GM2
+  const COST = ['First mile', 'Middle mile', 'Last mile, fixed', 'Last mile, variable', 'Hub', 'Communication', 'Reverse (returns)', 'Cash collection', 'Packaging materials'].map((x) => 'cost:' + x);
   const need = ['Orders', 'Delivered orders', 'Returned orders (RTO)', 'Delivery rate (delivered ÷ orders)', 'Total revenue', 'Shipping fee, before discounts', 'Drop-off zone fees', 'Bundles & discounts', 'Bundle sales', 'Bundle discount', 'RTO discount', 'Promo discount',
     'Return discount by customer colour', 'Promo engine discount', 'Zero cash on delivery discount', 'VAS', 'Allow to open', 'Flexship', 'Next day COD', 'Extra COD', 'Insurance', 'COD fee', 'Packaging materials', 'Packaging delivery', 'Pickup fees',
-    'Total cost', ...COST, 'GM2', 'GM2 %'];
-  check('VP: P&L shows every line (volume, revenue by type, bundles and each discount, each VAS line, 10 cost lines, GM2)', need.every((k) => R[k]), need.filter((k) => !R[k]).join(', '));
+    'Cost before compensation', ...COST, 'GM2 before compensation', 'GM2 before compensation %', 'Compensation', 'GM2', 'GM2 %'];
+  check('VP: P&L shows every line (volume, revenue by type, bundles and each discount, each VAS line, 9 cost lines, GM2 before compensation, compensation, GM2)', need.every((k) => R[k]), need.filter((k) => !R[k]).join(', '));
   const ncol = R['Orders'].length - (txt().includes('Change vs current') && R['Orders'].length >= 4 ? 1 : 0);
   let okSum = true, why = '';
   for (let c = 0; c < ncol; c++) {
@@ -83,24 +84,44 @@ check('VP: summary has cost and GM2 columns, P&L, ASP bridge, EGP per order, pri
     const vas = ['Allow to open', 'Flexship', 'Next day COD', 'Extra COD', 'Insurance', 'COD fee', 'Packaging materials', 'Packaging delivery', 'Pickup fees'].reduce((t, k) => t + v(k), 0);
     const cost = COST.reduce((t, k) => t + v(k), 0);
     const chk = [['delivered + RTO = orders', v('Delivered orders') + v('Returned orders (RTO)'), v('Orders')], ['shipping lines', ship, v('Shipping fee, before discounts')], ['bundles & discounts lines', disc, v('Bundles & discounts')],
-      ['VAS lines', vas, v('VAS')], ['revenue = shipping + bundles & discounts + VAS', v('Shipping fee, before discounts') + v('Bundles & discounts') + v('VAS'), v('Total revenue')], ['cost lines', cost, v('Total cost')], ['GM2 = revenue - cost', v('Total revenue') - v('Total cost'), v('GM2')]];
+      ['VAS lines', vas, v('VAS')], ['revenue = shipping + bundles & discounts + VAS', v('Shipping fee, before discounts') + v('Bundles & discounts') + v('VAS'), v('Total revenue')], ['cost lines', cost, v('Cost before compensation')], ['GM2 before compensation = revenue - cost before compensation', v('Total revenue') - v('Cost before compensation'), v('GM2 before compensation')],
+      ['GM2 = GM2 before compensation - compensation', v('GM2 before compensation') + v('Compensation'), v('GM2')]];
     chk.forEach(([l, a, b]) => { if (Math.abs(a - b) > 3 + Math.abs(b) * 1e-6) { okSum = false; why += ' col ' + c + ' ' + l + ': ' + a + ' vs ' + b; } });
   }
-  check('VP: P&L lines add up in every column (orders, shipping by type, discounts, VAS, revenue, the 10 cost lines, GM2), to within rounding', okSum, why);
+  check('VP: P&L lines add up in every column (orders, shipping by type, discounts, VAS, revenue, the 9 cost lines, GM2 before compensation, compensation, GM2), to within rounding', okSum, why);
   const mOrders = n(R['Orders'][0]), mRev = n(R['Total revenue'][0]);
   click(Array.from(pnl().querySelectorAll('button')).find((b) => b.textContent === 'Per order')); await sleep(150);
   const R2 = rowsOf();
   check('VP: P&L per order view = monthly total ÷ orders (total revenue ' + (mRev / mOrders).toFixed(2) + ')', Math.abs(n(R2['Total revenue'][0]) - mRev / mOrders) < 0.02 && R2['Orders'][0] === R['Orders'][0], R2['Total revenue'][0]);
   check('VP: each cost line says where it comes from (File, Cost assumptions or Metabase)', ['File', 'Cost assumptions', 'Metabase'].some((t) => pnl().textContent.includes(t)) && pnl().textContent.includes('Metabase'));
   click(Array.from(pnl().querySelectorAll('button')).find((b) => b.textContent === 'Monthly total')); await sleep(100);
-  check('VP: summary shows total revenue, total ASP, total cost, total GM2, GM2 per order and GM2 %', ['Total revenue (EGP per month)', 'Total ASP (EGP per order)', 'Total cost (EGP per month)', 'Total GM2 (EGP per month)', 'GM2 per order (EGP)'].every((t) => txt().includes(t)));
+  check('VP: summary shows total revenue, total ASP, total cost, GM2 before compensation, total GM2, GM2 per order and GM2 %', ['Total revenue (EGP per month)', 'Total ASP (EGP per order)', 'Total cost (EGP per month)', 'GM2 before compensation (EGP per month)', 'GM2 before compensation %', 'Total GM2 (EGP per month)', 'GM2 per order (EGP)'].every((t) => txt().includes(t)));
+  check('VP: the benchmark compares GM2 before compensation and shows the accounts behind the band', /GM2 before compensation [\d.]+% against an expected [\d.]+% for merchants doing [\s\S]*accounts? in this range in September 2026/.test(txt()));
   check('VP: customer colour table shows the delivered share per colour', /Customer colour[\s\S]*Delivered/.test(txt())); }
+// 2026-12-06: monthly order target and zone mix on the price plan change (the promo engine's inputs, reused), and the month's own cost
+{ const tg = byTid('sim-target'), inc = byTid('sim-inc');
+  check('VP: price plan change shows the monthly order target and the incremental orders zone mix', !!tg && !!inc && txt().includes('Monthly order target') && txt().includes('Incremental orders zone mix') && txt().includes('Same mix as today'));
+  const sumRow = (label) => { const tr = Array.from(document.querySelectorAll('tr')).find((r) => r.firstChild && r.firstChild.textContent === label); return tr ? Array.from(tr.querySelectorAll('td')).slice(1).map((td) => Number(td.textContent.replace(/[^0-9.-]/g, ''))) : []; };
+  const o0 = sumRow('Orders'), target = Math.round(o0[0] * 2);
+  Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(tg, String(target)); tg.dispatchEvent(new window.Event('input', { bubbles: true })); await sleep(300);
+  const o1 = sumRow('Orders');
+  check('VP: a target of ' + target + ' orders puts the new plan at that volume and leaves actual and current plan as they are', o1[0] === o0[0] && o1[1] === o0[1] && Math.abs(o1[2] - target) <= 1 && txt().includes('incremental orders ' + (target - o0[0]).toLocaleString('en-US')), JSON.stringify([o0, o1]));
+  Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value').set.call(inc, '1'); inc.dispatchEvent(new window.Event('change', { bubbles: true })); await sleep(300);
+  const o2 = sumRow('Orders');
+  check('VP: all extra orders to one zone keeps the target volume', Math.abs(o2[2] - target) <= 1 && errors.length === 0, JSON.stringify(o2));
+  Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value').set.call(inc, 'mix'); inc.dispatchEvent(new window.Event('change', { bubbles: true }));
+  Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(tg, '0'); tg.dispatchEvent(new window.Event('input', { bubbles: true })); await sleep(300);
+  check('VP: target back to 0 restores the volume', sumRow('Orders')[2] === o0[2]);
+  check('VP: in ' + store.months[0] + ' the cost lines come from the month\'s P&L table', !store.month_cost || store.months[0] < store.month_cost_from || byTid('sim-pnl').closest('div').parentElement.textContent.includes('P&L table ' + store.months[0])); }
 check('VP: merchant data shows segment, industry and the price plans used', txt().includes('Segment') && txt().includes('Industry') && txt().includes('Price plans used this month'));
 { const before = txt(); byTid('sim-keep-promo').click(); byTid('sim-keep-rto').click(); await sleep(300); check('VP: switching off the keep-discount settings recalculates without errors', !byTid('sim-keep-rto').checked && errors.length === 0, errors[0]); byTid('sim-keep-promo').click(); byTid('sim-keep-rto').click(); await sleep(200); }
 click(btn('3-month average')); await sleep(300); check('VP: compensation per order, 3-month average, recalculates without errors', errors.length === 0, errors[0]); click(btn('Selected month')); await sleep(200);
 click(btn('Main + sub accounts')); await sleep(400);
 check('VP: Main + sub accounts works without errors and shows the account table', txt().includes('Current price plan') && errors.length === 0, errors[0]);
 click(btn('Cost assumptions')); await sleep(200);
+{ const bands = document.querySelectorAll('[data-testid="sim-band"]');
+  check('VP: Cost assumptions shows the 14 GM2 bands with their account counts (GM2 before compensation, September 2026)', bands.length === 14 && Array.from(bands).every((tr) => /\d/.test(tr.lastChild.textContent)) && txt().includes('GM2 before compensation = revenue minus every cost line except compensation'));
+  check('VP: Cost assumptions lists the months with their own cost', !store.month_cost || (!!byTid('sim-month-cost') && Object.keys(store.month_cost).every((m) => byTid('sim-month-cost').textContent.includes(m)))); }
 check('VP: Cost assumptions tab shows', txt().includes('Middle mile cost per leg') && txt().includes('GM2 range'));
 click(btn('New merchant')); await sleep(200);
 setInput(byTid('sim-new-plan'), Object.keys(store.pricing.plans).sort()[3]); await sleep(300);
@@ -110,7 +131,7 @@ check('VP: New merchant shows Selected peer KPIs and the size mix', txt().includ
 { const link = byTid('sim-peer-plan'); const pl = link && link.textContent; click(link); await sleep(300); check('VP: clicking a plan in the peer reference uses it', !!pl && byTid('sim-new-plan').value === pl, pl); }
 { const sel = byTid('sim-new-ind'); const tag = store.ind.tags[0]; Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value').set.call(sel, tag); sel.dispatchEvent(new window.Event('change', { bubbles: true })); await sleep(300);
   check('VP: picking the merchant\'s industry filters the Selected peer KPIs', byTid('sim-peer-ind').textContent.includes(tag) && txt().includes('Industry ' + tag), tag); }
-{ const gmTxt = () => (txt().match(/GM2 (\d+\.\d)% against/) || [])[1]; const g0 = gmTxt();
+{ const gmTxt = () => (txt().match(/GM2 before compensation (\d+\.\d)% against/) || [])[1]; const g0 = gmTxt();   // 2026-12-06: the benchmark shows GM2 before compensation
   click(btn('Cost assumptions')); await sleep(200); const inp = byTid('sim-cost-lmVar'); const v0 = +inp.value;
   Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(inp, String(v0 + 5)); inp.dispatchEvent(new window.FocusEvent('focusout', { bubbles: true })); inp.dispatchEvent(new window.Event('blur')); await sleep(300);
   check('VP: a cost change is kept in this browser and marked', !!window.localStorage.getItem('tt_pricing_cost_overrides_v1') && txt().includes('changed in this browser') && !!byTid('sim-cost-reset'));
@@ -149,7 +170,7 @@ await search(unassigned); check('TL: cannot find an unassigned merchant', txt().
 await search(tlMine); await pickFirst(); await waitFor(() => txt().includes('Merchant data'), 8000); await pickPlan(); await waitFor(() => txt().includes('ASP (EGP per order)'), 8000);
 check('TL: sees revenue and ASP and the revenue breakdown, no GM2, no cost, no P&L', txt().includes('Total revenue (EGP per month)') && txt().includes('ASP bridge') && txt().includes('Revenue breakdown') && !txt().includes('GM2') && !txt().includes('Profit and loss') && !txt().includes('Total cost') && !txt().includes('First mile'));
 click(btn('New merchant')); await sleep(200); setInput(byTid('sim-new-plan'), Object.keys(store.pricing.plans).sort()[3]); await sleep(300);
-check('TL: New merchant has no margin or P&L', txt().includes('Total revenue (EGP per month)') && !txt().includes('GM2') && !txt().includes('Profit and loss') && !txt().includes('Total cost'));
+check('TL: New merchant has no margin or P&L', txt().includes('Total revenue (EGP per month)') && !txt().includes('GM2') && !txt().includes('Profit and loss') && !txt().includes('Total cost') && !txt().includes('Cost before compensation'));
 check('TL: peer reference and peer KPIs without GM2 columns or recommendations', txt().includes('Peer reference (merchants with similar volume)') && txt().includes('Selected peer KPIs') && !txt().includes("Peers' GM2") && !txt().includes('Recommended plan'));
 check('TL: no compensation setting (cost only)', (click(btn('Existing merchants simulation')), true) && !txt().includes('Compensation per order'));
 click(btn("How it's calculated")); await sleep(200); check('TL: How it\'s calculated has no cost or GM2 rules', txt().includes('How the numbers are calculated') && !txt().includes('GM2'));

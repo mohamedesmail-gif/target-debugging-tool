@@ -116,6 +116,57 @@ pack is readable by anyone who can open the page. The second is only safe once a
 - Orders on a lane or size the rate card does not cover are dropped from the simulated revenue. The calculator says
   so when it happens.
 
+## Simulator fixes of 2026-12-06 (price plan change)
+Requested by the commercial team. Engine `src/pricing_engine.js` (each change marked "2026-12-06"), screens `src/m12_simulator.jsx`.
+
+How it was before (from the code on 2026-12-06, before the change):
+- Allow to open (ATO) = T x the plan's `opening_package_fee_amount`, when `opening_package_fee_is_applied`. T came ready-made from the
+  simulator export (record key `T`); the columns behind it are not in this repo. Fallbacks: charged orders (`ato_chg`), or flagged orders
+  (`ato_flag`) x 0.9201. The fee came from the plan's first rate-card row. Rabih Ecommerce, Oct 2026: T = 17,382, 17,382 x 7 = 121,674.
+- Promo discount = actual `disc_promo` / actual (shipping + ATO + flexship + next day + extra COD + insurance + COD fee), applied to the same
+  base on the simulated plan, only with "Keep the merchant's current promo discount". The base is gross (before the bundle discount); the
+  bundle discount is a separate line (simulated shipping of bundle orders), so the promo % is measured and applied on the same base and does
+  not double count it. The Promo engine discount is a third line and already leaves bundle orders out.
+- Drop-off zone fee and COD fee: actual kept on every plan. Extra COD: actual on the current plan, scaled by the plan's % on another plan.
+
+What changed:
+1. Fee counts from `public.deliveries` (`sql/pull_pricing_fee_counts.sql`), order scope: `confirmed_delivery_at` in the month,
+   `is_deleted IS FALSE`, `state_code <> 48`. Fee parameters per plan with MAX() over its rows (`sql/pull_pricing_plan_fees.sql`).
+   - ATO = orders with `allow_to_open_package` and (`attemptscount > 0` or delivered, `state_code = 45`) x the target plan's ATO fee.
+     The delivered condition: Rabih Ecommerce, Oct 2026 has one delivered SEND order recorded with 0 attempts; without it the count is
+     18,116 (126,812), with it 18,117 (126,819, the acceptance value).
+   - Drop-off zone fee = orders with `pricing_dropoffzonefees > 0` x the target plan's `dropoff_zone_fee_max` (NULL -> 0).
+   - Extra COD fee = sum over orders with `cod_amount` > threshold of GREATEST(min charge, % x (`cod_amount` - threshold)), when the plan
+     applies it. Stored per parameter set (record key `XC`), matched to the plan's MAX() values.
+   - COD fee = orders with `cod_amount > 0` x `cod_fee_amount`, when the plan applies it. Returned orders carry `cod_amount = 0`.
+   - Fees are before VAT. Other lines with no source table stay as actual.
+2. GM2 before compensation (`gm2b`) = revenue - every cost line except compensation. P&L: Cost before compensation (9 lines), GM2 before
+   compensation (and %), Compensation, GM2, GM2 %. The summary shows both. The benchmark compares GM2 before compensation.
+3. The monthly order target and the incremental orders zone mix (the promo engine's inputs, one component `SimVolumeInputs`) also show on the
+   price plan change. They set the volume of every new-plan column: same mix = every order line x target / current orders; one zone = the
+   extra orders added in that drop-off zone, priced on its lanes, with add-on services following the order count. Volume drives shipping,
+   every fee above (counts scale with volume), discounts and every cost line that depends on orders.
+4. GM2 bands: all 14 recomputed on GM2 before compensation from `data_dev.gm_merchant_monthly`, period 2026-09-01
+   (`sql/gm2_bands_sep2026.sql`), with the accounts per band. Bands with fewer than 10 accounts are marked as too few to rely on.
+5. Cost follows the selected month. From 2026-10 on: the month's `data_dev.gm_merchant_monthly` (`sql/pull_pricing_month_cost.sql`): per account
+   first mile, last mile fixed and packaging materials per order; network rates = month totals (last mile variable / successful, hub and
+   communication / order, reverse / returned, cash collection / COD amount). A month not loaded yet uses the latest loaded month. Months before
+   2026-10 keep the September 2026 profitability file. Middle mile keeps the cost per leg (mm tab). Only this browser's Cost assumptions edits
+   apply on top of a month's own cost. October 2026: LM variable 20.16 / successful, hub 15.00 / order, communication 0.78 / order,
+   reverse 5.20 / returned, cash collection 0.23% of COD, 8,165 accounts with their own cost in the pack.
+6. Packs: `scripts/patch_pricing_pack.py` added the three inputs to the existing packs (the no-cost pack gets the fee counts and plan fees,
+   never the month cost). `scripts/build_pricing.py` has the same options for a full build. `scripts/refresh_pricing.py` (job step 9) now
+   reads the plan fees too, so a rate-card refresh keeps them.
+
+Checks (`node tests/pricing.mjs`, Rabih Ecommerce, Oct 2026, 23,703 orders): EGY-6D zone 4,287 / extra COD 90.15 / COD fee 0 (= actual);
+EGY-(-1A) zone 0 / extra COD 457.39 / ATO 126,819 = 18,117 x 7; AMAZON COD fee 119,804.30 = 15,559 x 7.7.
+Effect on "current plan re-simulated vs actual, within 1%" (single-plan merchants, Oct 2026): 98.8% before, 97.6% after (7,431 of 7,611).
+On the current plan the zone fee equals actual in total (228,974); extra COD is 1.5% lower (mostly AZADYA, billed extra COD although its
+plan has it off); COD fee +2.7%; ATO +15%, mostly plans whose rate card has ATO on but whose October orders were not charged
+(Warehousing-EGY-Traders, BRASHIA, EGY-6B-ND5). For merchants already charged ATO, the new count is 4.4% above the billed count
+(1,130,523 against 1,073,931 orders).
+Not in scope yet: Flash and Paymob revenue and cost.
+
 ## Rate card: the table replaced the pricing sheet (2026-11-29)
 - The packs no longer use the pricing Google Sheet. `pricing`, `card` and `pricing_asof` come from `mart.v_pricing_rate_card` and, for the
   origin dependent plans (Ali's copy - 3-A, LC-Waikiki, Offline, SuperJet), `dim.pricing_transit_costs`. Each pack records `pricing_source`.
