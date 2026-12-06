@@ -183,15 +183,67 @@ function computeFlagsMP(monthIdx) {
   const vasMissing = MP_VAS_TYPES.filter((v) => !mpVasUsed(monthIdx, v.key)).map((v) => v.label);
   return { isNew, lifecycle, shares, isLowDSR, vasFlag, vasActiveCount, vasMissing, totalVol };
 }
-function downloadCsvMP(filename, columns, rows) {
-  const header = columns.map((c) => c.label).join(",");
-  const lines = rows.map((r) => columns.map((c) => `"${String(r[c.key] == null ? "" : r[c.key]).replace(/"/g, '""')}"`).join(","));
-  const csv = [header, ...lines].join("\n");
-  const blob = new Blob([csv], { type: "text/csv" });
+// ---- Excel export (rule from 6 Dec 2026: every download is an .xlsx file, not CSV) ----
+// A small .xlsx writer with no outside library: one sheet, a bold frozen header row, numbers kept as numbers, text as text
+// (business IDs and tracking numbers stay text, so Excel does not change them). The file is a zip of six XML parts, stored without compression.
+const XLSX_CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function xlsxCrc32(b) { let c = 0xffffffff; for (let i = 0; i < b.length; i++) c = XLSX_CRC[(c ^ b[i]) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; }
+function xlsxZip(files) {   // files: [[name, Uint8Array]] -> Uint8Array (zip, method 0 = stored, UTF-8 names)
+  const enc = new TextEncoder(), parts = [], central = [];
+  let off = 0;
+  const u16 = (v) => [v & 255, (v >>> 8) & 255], u32 = (v) => [v & 255, (v >>> 8) & 255, (v >>> 16) & 255, (v >>> 24) & 255];
+  files.forEach(([name, data]) => {
+    const nm = enc.encode(name), crc = xlsxCrc32(data), sz = data.length;
+    const head = [0x50, 0x4b, 0x03, 0x04, ...u16(20), ...u16(0x0800), ...u16(0), ...u16(0), ...u16(0x21), ...u32(crc), ...u32(sz), ...u32(sz), ...u16(nm.length), ...u16(0)];
+    parts.push(new Uint8Array(head), nm, data);
+    central.push(new Uint8Array([0x50, 0x4b, 0x01, 0x02, ...u16(20), ...u16(20), ...u16(0x0800), ...u16(0), ...u16(0), ...u16(0x21), ...u32(crc), ...u32(sz), ...u32(sz), ...u16(nm.length), ...u16(0), ...u16(0), ...u16(0), ...u16(0), ...u32(0), ...u32(off)]), nm);
+    off += head.length + nm.length + sz;
+  });
+  const cdSize = central.reduce((t, a) => t + a.length, 0);
+  const end = new Uint8Array([0x50, 0x4b, 0x05, 0x06, ...u16(0), ...u16(0), ...u16(files.length), ...u16(files.length), ...u32(cdSize), ...u32(off), ...u16(0)]);
+  const all = parts.concat(central, [end]), out = new Uint8Array(all.reduce((t, a) => t + a.length, 0));
+  let p = 0; all.forEach((a) => { out.set(a, p); p += a.length; });
+  return out;
+}
+function xlsxEsc(v) { return String(v).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+function xlsxCol(i) { let s = ""; i++; while (i > 0) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; }
+// head: column titles; body: rows of values (numbers stay numbers; null / undefined = empty cell). Returns the .xlsx bytes.
+function xlsxBytes(head, body, sheetName) {
+  const cell = (v, r, c, s) => {
+    const ref = xlsxCol(c) + r;
+    if (v == null || v === "") return "";
+    if (typeof v === "number" && isFinite(v)) return '<c r="' + ref + '"' + (s ? ' s="' + s + '"' : "") + "><v>" + v + "</v></c>";
+    return '<c r="' + ref + '" t="inlineStr"' + (s ? ' s="' + s + '"' : "") + '><is><t xml:space="preserve">' + xlsxEsc(v) + "</t></is></c>";
+  };
+  const width = head.map((h, c) => Math.min(60, Math.max(8, String(h).length + 2, ...body.slice(0, 500).map((r) => String(r[c] == null ? "" : r[c]).length + 1))));
+  const rowsXml = ['<row r="1">' + head.map((h, c) => cell(h, 1, c, 1)).join("") + "</row>"]
+    .concat(body.map((r, i) => '<row r="' + (i + 2) + '">' + r.map((v, c) => cell(v, i + 2, c, 0)).join("") + "</row>"));
+  const sheet = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+    '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>' +
+    "<cols>" + width.map((w, c) => '<col min="' + (c + 1) + '" max="' + (c + 1) + '" width="' + w + '" customWidth="1"/>').join("") + "</cols>" +
+    "<sheetData>" + rowsXml.join("") + "</sheetData>" + (head.length ? '<autoFilter ref="A1:' + xlsxCol(head.length - 1) + (body.length + 1) + '"/>' : "") + "</worksheet>";
+  const name = xlsxEsc(String(sheetName || "Data").replace(/[\\/?*\[\]:]/g, " ").slice(0, 31) || "Data");
+  const enc = new TextEncoder(), x = (t) => enc.encode(t);
+  return xlsxZip([
+    ["[Content_Types].xml", x('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>')],
+    ["_rels/.rels", x('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>')],
+    ["xl/workbook.xml", x('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="' + name + '" sheetId="1" r:id="rId1"/></sheets>' + (head.length ? '<definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">\'' + name.replace(/'/g, "''") + "'!$A$1:$" + xlsxCol(head.length - 1) + "$" + (body.length + 1) + "</definedName></definedNames>" : "") + "</workbook>")],
+    ["xl/_rels/workbook.xml.rels", x('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>')],
+    ["xl/styles.xml", x('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>')],
+    ["xl/worksheets/sheet1.xml", x(sheet)],
+  ]);
+}
+function downloadXlsx(filename, head, body, sheetName) {
+  const name = String(filename || "export").replace(/\.(csv|xlsx)$/i, "") + ".xlsx";
+  const blob = new Blob([xlsxBytes(head, body, sheetName)], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
-  a.href = url; a.download = filename; a.click();
-  URL.revokeObjectURL(url);
+  a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+// columns: [{key, label}]; rows: objects -> one Excel sheet
+function downloadTableXlsx(filename, columns, rows) {
+  downloadXlsx(filename, columns.map((c) => c.label), rows.map((r) => columns.map((c) => r[c.key])));
 }
 function groupCountMP(rows, keyFn) {
   const out = {};

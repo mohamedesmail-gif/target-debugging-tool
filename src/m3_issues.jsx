@@ -24,7 +24,7 @@ function MPParcelTables() {
       <MPSection title="Tracking-number detail" />
       <MPCmStamp />
       {defs.map(([t, title, cols, info]) => (
-        <MPDetailTable key={t} title={title} info={info} rows={mpCmIssueRows(t)} columns={cols} filterKeys={t === "C" ? (port ? ["tracking", "merchant", "reason"] : ["tracking", "reason"]) : fk} csvName={`${title.toLowerCase().replace(/[^a-z]+/g, "_")}_oct.csv`} />
+        <MPDetailTable key={t} title={title} info={info} rows={mpCmIssueRows(t)} columns={cols} filterKeys={t === "C" ? (port ? ["tracking", "merchant", "reason"] : ["tracking", "reason"]) : fk} fileName={`${title.toLowerCase().replace(/[^a-z]+/g, "_")}_oct.xlsx`} />
       ))}
     </>
   );
@@ -115,9 +115,9 @@ function MPCxIssues({ onOpenMerchant }) {
         {port && <MPChartCard title="By merchant" info="Merchants with the most tickets. Click a name to open its profile."><MPRankBars data={byMerchant} onItemClick={onOpenMerchant} color={COLORS.chart} fmtFn={(v) => fmt(v)} /></MPChartCard>}
       </MPGrid2>
       <MPSection title="Ticket detail" />
-      <MPDetailTable title="Opened tickets" rows={open} columns={base} filterKeys={fk} csvName="opened_tickets_oct.csv" info="Tickets with status Open." />
-      <MPDetailTable title="Pending tickets" rows={pending} columns={base} filterKeys={fk} csvName="pending_tickets_oct.csv" info="Status Pending or Pending Customer Response." />
-      <MPDetailTable title="Tickets with compensation" rows={comps} columns={base.concat([{ key: "comp", label: "Compensation" }])} filterKeys={fk} csvName="compensation_tickets_oct.csv" info="Tickets with a compensation type other than 'not ask for a compensation'." />
+      <MPDetailTable title="Opened tickets" rows={open} columns={base} filterKeys={fk} fileName="opened_tickets_oct.xlsx" info="Tickets with status Open." />
+      <MPDetailTable title="Pending tickets" rows={pending} columns={base} filterKeys={fk} fileName="pending_tickets_oct.xlsx" info="Status Pending or Pending Customer Response." />
+      <MPDetailTable title="Tickets with compensation" rows={comps} columns={base.concat([{ key: "comp", label: "Compensation" }])} filterKeys={fk} fileName="compensation_tickets_oct.xlsx" info="Tickets with a compensation type other than 'not ask for a compensation'." />
     </div>
   );
 }
@@ -152,7 +152,7 @@ function MPMerchantCustomerIssues({ onOpenMerchant }) {
         {port && <MPChartCard title="By merchant" info="Merchants with the most failed attempts. Click a name to open its profile."><MPRankBars data={s.byMerchant} onItemClick={onOpenMerchant} color={COLORS.chart} fmtFn={(v) => fmt(v)} /></MPChartCard>}
       </MPGrid2>
       <MPSection title="Latest failed attempts" />
-      <MPDetailTable title="Latest failed attempts" rows={s.recent} columns={cols} filterKeys={port ? ["tracking", "merchant", "reason"] : ["tracking", "reason"]} csvName="latest_failed_attempts_oct.csv" info="The latest 10 failed attempts of each merchant." />
+      <MPDetailTable title="Latest failed attempts" rows={s.recent} columns={cols} filterKeys={port ? ["tracking", "merchant", "reason"] : ["tracking", "reason"]} fileName="latest_failed_attempts_oct.xlsx" info="The latest 10 failed attempts of each merchant." />
     </div>
   );
 }

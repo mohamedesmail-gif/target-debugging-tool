@@ -52,6 +52,8 @@ The app has no embedded data: `docs/DATA_SOURCES.md` lists every data point and 
 Every view starts with a Live block (parcels created and picked up today, from `fact.deliveries_live`), above the targets. Feed: `jobs/refresh_live.py` writes `live.json` every minute; the page reads it. Details and rules: `docs/LIVE.md`.
 
 ## Latest changes (Dec 6)
+- Every download is an Excel file (.xlsx), not CSV: issue and ticket tables, failed attempts, the ASP gap table and Daily analysis. Built in the browser by `xlsxBytes` in `src/head.jsx` (no outside library): bold frozen header with a filter, numbers as numbers, IDs as text. Test: `node tests/xlsx_export.mjs` (reads the file back with openpyxl).
+- Merchants that never had a parcel picked up (no first pickup date, no pickups this year or this month, no last activity) are "Not activated yet", not "Churned": own card, status filter and badge in the AM view, own card in the leadership Activity analysis, own bar in the portfolio chart. 85 merchants in the AM portfolios (data to 30 Nov), for example IJp9AZ0Pae1jEWTq4MdnQ (Farha Aly Saad).
 - Pricing simulator, price plan change. Details and checks: `docs/DATA_SOURCES.md`, "Simulator fixes of 2026-12-06".
   - Allow to open = flagged orders with delivery attempts (or delivered) x the new plan's fee. Drop-off zone fee, COD fee and extra COD fee follow the new plan's rules, from order-level counts in `public.deliveries`.
   - GM2 before compensation in the P&L (above compensation) and in the summary. The GM2 benchmark uses it.

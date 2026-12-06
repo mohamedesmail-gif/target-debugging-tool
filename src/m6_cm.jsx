@@ -73,8 +73,8 @@ function mpCmAttemptSummary() {
   return { byDay, bySide, byReason, byMerchant, recent, total: Object.values(bySide).reduce((s, v) => s + v, 0) };
 }
 
-// ---- table with filters, CSV download and "show more" (the lists can be thousands of rows) ----
-function MPDetailTable({ title, info, note, rows, columns, filterKeys, csvName }) {
+// ---- table with filters, Excel download and "show more" (the lists can be thousands of rows) ----
+function MPDetailTable({ title, info, note, rows, columns, filterKeys, fileName }) {
   const [f, setF] = useState({});
   const [shown, setShown] = useState(50);
   const labels = { tracking: "Tracking #", hub: "Hub", star: "Star / courier", merchant: "Merchant", agent: "Agent", reason: "Reason", id: "Ticket ID", category: "Category" };
@@ -83,7 +83,7 @@ function MPDetailTable({ title, info, note, rows, columns, filterKeys, csvName }
     <div style={{ marginBottom: 22 }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8, flexWrap: "wrap", gap: 8 }}>
         <div style={{ fontWeight: 700, fontSize: 13, display: "flex", alignItems: "center" }}>{title} <span style={{ color: COLORS.textFaint, fontWeight: 400, marginLeft: 6 }}>({fmt(filtered.length)}{filtered.length !== rows.length ? " of " + fmt(rows.length) : ""})</span>{info && <InfoTip text={info} />}</div>
-        <button onClick={() => downloadCsvMP(csvName, columns.map((c) => ({ key: c.key, label: c.label })), filtered)} style={UI.btnSmall}><Download size={14} strokeWidth={1.75} aria-hidden="true" />Download report</button>
+        <button onClick={() => downloadTableXlsx(fileName, columns.map((c) => ({ key: c.key, label: c.label })), filtered)} style={UI.btnSmall}><Download size={14} strokeWidth={1.75} aria-hidden="true" />Download report</button>
       </div>
       {note && <div style={{ fontSize: 11.5, color: COLORS.textFaint, marginBottom: 8 }}>{note}</div>}
       <div style={{ display: "flex", gap: 8, marginBottom: 8, flexWrap: "wrap" }}>

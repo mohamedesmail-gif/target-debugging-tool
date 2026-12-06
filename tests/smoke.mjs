@@ -89,6 +89,14 @@ const cells = Array.from(row.querySelectorAll('td')).map((c) => c.textContent.tr
   check('Trend Hub: MTD avg daily ' + f1(PTH.mtdAvgDaily) + ' vs PMTD ' + f1(pav) + ', delta, GR %, MTD ' + n0(PTH.mtd) + ' vs PMTD ' + n0(PTH.ptd) + ', run rate ' + n0(Math.round(run)),
     cells[1] === f1(PTH.mtdAvgDaily) && cells[2] === f1(pav) && cells[3] === (dl >= 0 ? '+' : '') + f1(dl) && cells[4] === (dl >= 0 ? '+' : '') + f1(dl / pav * 100) + '%' && cells[5] === n0(PTH.mtd) && cells[6] === n0(PTH.ptd) && cells[7] === n0(Math.round(run)), cells.join(' | ')); }
 
+{ // never picked up: "Not activated yet", not churned (rule of 6 Dec 2026). IJp9AZ0Pae1jEWTq4MdnQ in Farha Aly Saad's portfolio has no first pickup and no pickups.
+  const FA = PAYLOAD.data.ams['Farha Aly Saad'].merchants, never = (m) => !m.jd && !m.lastActivity && !(m.mtd > 0) && !Object.values(m.monthly || {}).some((v) => v > 0);
+  const nNa = FA.filter(never).length, nCh = FA.filter((m) => !never(m) && !m.newThisMonth && !m.reactivated && !(m.mtdAvgDaily > 0)).length;
+  const ex = FA.find((m) => m.id === 'IJp9AZ0Pae1jEWTq4MdnQ');
+  const naRows = Array.from(document.querySelectorAll('tbody tr')).filter((r) => r.textContent.includes('Not activated yet'));
+  check('AM Farha: IJp9AZ0Pae1jEWTq4MdnQ has never been picked up, and the ' + nNa + ' never-picked merchants show "Not activated yet" in the table, not "Churned"', !!ex && never(ex) && naRows.length === nNa && naRows.every((r) => !r.textContent.includes('Churned')), naRows.length + ' rows');
+  const tv = txt();
+  check('AM Farha: cards Churned ' + nCh + ' and Not activated yet ' + nNa + ' (never picked up merchants are not churned)', new RegExp('Churned' + nCh + '(?!\\d)').test(tv) && new RegExp('Not activated yet' + nNa + '(?!\\d)').test(tv) && tv.includes('Not activated yet (' + nNa + ')'), 'expected ' + nCh + ' / ' + nNa); }
 click(row); await sleep(60);
 check('tracker: growth compares the same days of last month', txt().includes('Growth status vs. the same days last month'), (txt().match(/Growth status.{0,120}/) || [''])[0]);
 click(row); await sleep(30);
@@ -391,10 +399,10 @@ check('VP: no heads table any more, tabs instead', !Array.from(document.querySel
 { // activity analysis: every card is clickable and opens the merchants behind it with business id, name, segment and AM
   const showBtn = (label) => Array.from(document.querySelectorAll('button')).find((x) => x.getAttribute('aria-label') === 'Show the merchants behind ' + label);
   const listCount = () => { const r = document.querySelector('[data-testid="act-list"]'); const m = r && r.querySelector('h3').textContent.match(/([\d,]+) merchants/); return m ? Number(m[1].replace(/,/g, '')) : null; };
-  const cnt = {}; const labels = ['Total portfolio', 'Total pickups', 'Active merchants', 'Net change', 'New merchants', 'Growers', 'Droppers', 'Stable', 'Churned', 'New', 'Reactivations'];
+  const cnt = {}; const labels = ['Total portfolio', 'Total pickups', 'Active merchants', 'Net change', 'New merchants', 'Growers', 'Droppers', 'Stable', 'Churned', 'Not activated yet', 'New', 'Reactivations'];
   for (const l of labels) { click(showBtn(l)); await sleep(60); cnt[l] = listCount(); click(showBtn(l)); await sleep(30); }
-  check('activity analysis: all eleven cards are clickable and open a merchant list', labels.every((l) => cnt[l] != null && cnt[l] >= 0), JSON.stringify(cnt));
-  check('activity analysis: Growers + Droppers + Stable + Churned + New + Reactivations = Total portfolio ' + n0(EL.all.portfolio), cnt.Growers + cnt.Droppers + cnt.Stable + cnt.Churned + cnt.New + (cnt.Reactivations || 0) === EL.all.portfolio && cnt['Total portfolio'] === EL.all.portfolio, JSON.stringify(cnt));
+  check('activity analysis: all twelve cards are clickable and open a merchant list', labels.every((l) => cnt[l] != null && cnt[l] >= 0), JSON.stringify(cnt));
+  check('activity analysis: Growers + Droppers + Stable + Churned + Not activated yet + New + Reactivations = Total portfolio ' + n0(EL.all.portfolio), cnt.Growers + cnt.Droppers + cnt.Stable + cnt.Churned + cnt['Not activated yet'] + cnt.New + (cnt.Reactivations || 0) === EL.all.portfolio && cnt['Total portfolio'] === EL.all.portfolio, JSON.stringify(cnt));
   check('activity analysis: active merchants list = ' + n0(EL.all.active), cnt['Active merchants'] === EL.all.active);
   { // portfolio from public.businesses, reactivations, and the VP-only Box / no-segment merchants (roster_rows.json = the pull: scope 'am' / 'vp')
     const RR = JSON.parse(fs.readFileSync(new URL('../data/roster_rows.json', import.meta.url), 'utf8'));
@@ -610,7 +618,7 @@ check('achievement bar and target card say they are about PICKUPS', txt().includ
   check('removed as requested: Median Parcel Share card, Revenue gap card, Reconciliation checks, Data-quality exceptions', !p.includes('Median Parcel Share') && !p.includes('Revenue gap, below target') && !p.includes('Reconciliation') && !p.includes('Data-quality') && !p.includes('✗') && !p.includes('ASP Deviation'));
   check('summary: merchants per Merchant Group', Object.entries(XA.counts).every(([g, n]) => p.includes(g + ': ' + n)), JSON.stringify(XA.counts));
   check('the merchants causing most of the gap are listed (first 3 names)', p.includes('Five merchants causing most of the gap') && XA.neg5.slice(0, 3).every((nme) => p.includes(nme)));
-  check('business interpretation and how-to are removed; download button stays', !p.includes('Business interpretation') && !p.includes('How to read this table') && p.includes('Download table (CSV)'));
+  check('business interpretation and how-to are removed; download button stays', !p.includes('Business interpretation') && !p.includes('How to read this table') && p.includes('Download table (Excel)'));
   { const before = document.querySelectorAll('tbody tr').length; click(r); await sleep(60);
     check('AM ASP table: clicking a row opens no details', document.querySelectorAll('tbody tr').length === before && !txt().includes('In simple words') && !txt().includes('Numbers behind it')); }
   click(btn('Pickups')); await sleep(100);
