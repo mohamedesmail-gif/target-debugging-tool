@@ -13,7 +13,7 @@ The first block of every view (VP, heads, team leaders, AMs, sales), above the P
 | Yesterday button | The same card for the full day yesterday, compared with the day before. |
 | Created / Picked up by merchant | List of merchants with Business ID, merchant, segment, account manager and counts. |
 
-The **VP view adds up every business in the live file, with no condition**: any segment, with or without an AM, any account type (internal accounts too). So the VP's Created / Picked up equal the warehouse totals (`fact.deliveries_live`, not deleted). The other views add up only their own merchants, by the business's **owner today** (`public.businesses.account_manager_name`, read by the live job on every refresh, so a change shows within a minute):
+The **VP view adds up every business in the live file, with no other condition**: any segment, with or without an AM, any account type. So the VP's Created / Picked up equal the warehouse totals of the parcels that count (see "Rows counted" below). The other views add up only their own merchants, by the business's **owner today** (`public.businesses.account_manager_name`, read by the live job on every refresh, so a change shows within a minute):
 - **AM**: the businesses the AM owns today, in any segment. A merchant assigned today, or with its first pickup today, counts at once; a merchant moved to another AM leaves at once.
 - **Team leader**: the businesses owned by its AMs and by the team leader itself, plus the merchants of its sales reps (new, last month's new, reactivations), as in the targets views.
 - **Head**: the businesses owned by its AMs, its team leaders and the head itself, plus the merchants of its sales reps.
@@ -24,7 +24,12 @@ The **VP view adds up every business in the live file, with no condition**: any 
 Checked on 29 Nov 2026 with the real feed (6,878 businesses, picked up yesterday 259,852): each of the 48 AMs' "picked up yesterday" equals the warehouse total of the businesses that AM owns today (`tests/live_owner.mjs` with `LIVE_FILE`). Before this change, Mayar Adel was 194 short (a merchant with its first pickup on 28 Nov) and the Growth Fashion head view missed the 853 parcels of the merchants Rodina Salem owns herself.
 
 ## Rules in the SQL
-- Deleted parcels (`is_deleted`) are left out.
+- Rows counted, for every number of the Live section (all views, today, yesterday, baseline, the clock): (since 8 Dec 2026)
+  - `is_deleted = false` (deleted parcels are left out);
+  - `state_code <> 48` (Terminated parcels are left out);
+  - the business is not excluded: `business_id not in (select distinct business_id from public.businesses where is_excluded is true)` (219 businesses on 8 Dec 2026).
+  Both SQL files put these rows in one CTE, `lv`, and every count reads `lv`, not the table.
+  Effect on 7 Dec 2026 (full day): created 181,141 -> 180,518 (35 Terminated, 594 from excluded businesses, 6 are both); picked up 179,009 -> 178,436 (1 Terminated, 573 excluded, 1 both).
 - The business day starts at 04:00 Cairo time (checked in the data: `created_date` and `pickup_date` change at 04:00). "Today" is the newest `created_date`.
 - Timestamps in the table are Cairo local time. The label "Live · Today 23:50" shows the newest row of the table, not the browser clock.
 - A past day counts as a baseline day only when the table holds at least 10,000 parcels for it (`--min-day`). The table is young (full days start on 20 Nov 2026), so no baseline shows yet. It appears by itself once a same weekday of the last 4 weeks is complete. Created and picked up are checked separately.

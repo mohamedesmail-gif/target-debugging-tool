@@ -7,19 +7,24 @@
 -- "Picked up on a day" = pickup_date (parcels picked up that day, whatever day they were created).
 -- owner: today's account manager of the business (public.businesses.account_manager_name, empty / 'None' = no owner), read on every refresh,
 --   so the AM, team leader and head views follow ownership changes and new merchants within a minute (docs/LIVE.md).
-with m as (select max(created_date) as dt, greatest(max(created_at), max(pickup_at)) as cut from fact.deliveries_live where is_deleted = false),
-cd as (select created_date as d, count(*) as c from fact.deliveries_live where is_deleted = false and created_date >= dateadd(day, -28, (select dt from m)) group by 1),
-pd as (select pickup_date as d, count(*) as c from fact.deliveries_live where is_deleted = false and pickup_date >= dateadd(day, -28, (select dt from m)) group by 1),
+-- Rows counted (every number): is_deleted = false, state_code <> 48 (Terminated), and the business is not excluded
+--   (public.businesses.is_excluded is true). The CTE lv holds these rows; every count below reads lv, not the table.
+with ex as (select distinct business_id from public.businesses where is_excluded is true and business_id is not null),
+lv as (select business_id, created_at, created_date, pickup_at, pickup_date from fact.deliveries_live
+  where is_deleted = false and state_code <> 48 and business_id not in (select business_id from ex)),
+m as (select max(created_date) as dt, greatest(max(created_at), max(pickup_at)) as cut from lv),
+cd as (select created_date as d, count(*) as c from lv where created_date >= dateadd(day, -28, (select dt from m)) group by 1),
+pd as (select pickup_date as d, count(*) as c from lv where pickup_date >= dateadd(day, -28, (select dt from m)) group by 1),
 wk as (select n from (select 1 as n union all select 2 union all select 3 union all select 4) q),
 okc as (select n from wk join cd on cd.d = dateadd(day, -7 * n, (select dt from m))::date where cd.c >= __MIN_DAY__),
 okp as (select n from wk join pd on pd.d = dateadd(day, -7 * n, (select dt from m))::date where pd.c >= __MIN_DAY__),
 bc as (
-  select f.business_id, count(*) as c_b from fact.deliveries_live f join okc o on f.created_date = dateadd(day, -7 * o.n, (select dt from m))::date
-  where f.is_deleted = false and f.created_at <= dateadd(day, -7 * o.n, (select cut from m)) group by 1
+  select f.business_id, count(*) as c_b from lv f join okc o on f.created_date = dateadd(day, -7 * o.n, (select dt from m))::date
+  where f.created_at <= dateadd(day, -7 * o.n, (select cut from m)) group by 1
 ),
 bp as (
-  select f.business_id, count(*) as p_b from fact.deliveries_live f join okp o on f.pickup_date = dateadd(day, -7 * o.n, (select dt from m))::date
-  where f.is_deleted = false and f.pickup_at <= dateadd(day, -7 * o.n, (select cut from m)) group by 1
+  select f.business_id, count(*) as p_b from lv f join okp o on f.pickup_date = dateadd(day, -7 * o.n, (select dt from m))::date
+  where f.pickup_at <= dateadd(day, -7 * o.n, (select cut from m)) group by 1
 ),
 cur as (
   select f.business_id,
@@ -33,8 +38,8 @@ cur as (
     sum(case when f.pickup_date = dateadd(day, -1, m.dt) then 1 else 0 end) as p_y,
     sum(case when f.pickup_date = dateadd(day, -2, m.dt) then 1 else 0 end) as p_yy,
     sum(case when f.created_date = dateadd(day, -1, m.dt) and f.pickup_at is not null then 1 else 0 end) as pc_y
-  from fact.deliveries_live f join m on 1 = 1
-  where f.is_deleted = false and (f.created_date >= dateadd(day, -2, m.dt) or f.pickup_date >= dateadd(day, -2, m.dt))
+  from lv f join m on 1 = 1
+  where (f.created_date >= dateadd(day, -2, m.dt) or f.pickup_date >= dateadd(day, -2, m.dt))
   group by 1
 ),
 own as (select business_id, nullif(nullif(trim(account_manager_name), ''), 'None') as owner from public.businesses)

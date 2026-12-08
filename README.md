@@ -51,6 +51,9 @@ The app has no embedded data: `docs/DATA_SOURCES.md` lists every data point and 
 ## Live section (new)
 Every view starts with a Live block (parcels created and picked up today, from `fact.deliveries_live`), above the targets. Feed: `jobs/refresh_live.py` writes `live.json` every minute; the page reads it. Details and rules: `docs/LIVE.md`.
 
+## Latest changes (Dec 8)
+- Live section: every number now leaves out deleted parcels, Terminated parcels (`state_code` 48) and parcels of excluded businesses (`public.businesses.is_excluded`). Applies to all views, today, yesterday and the baseline. 7 Dec full day: created 181,141 -> 180,518, picked up 179,009 -> 178,436. `sql/live_meta.sql`, `sql/live_rows.sql`, `docs/LIVE.md`.
+
 ## Latest changes (Dec 6)
 - Every download is an Excel file (.xlsx), not CSV: issue and ticket tables, failed attempts, the ASP gap table and Daily analysis. Built in the browser by `xlsxBytes` in `src/head.jsx` (no outside library): bold frozen header with a filter, numbers as numbers, IDs as text. Test: `node tests/xlsx_export.mjs` (reads the file back with openpyxl).
 - Merchants that never had a parcel picked up (no first pickup date, no pickups this year or this month, no last activity) are "Not activated yet", not "Churned": own card, status filter and badge in the AM view, own card in the leadership Activity analysis, own bar in the portfolio chart. 85 merchants in the AM portfolios (data to 30 Nov), for example IJp9AZ0Pae1jEWTq4MdnQ (Farha Aly Saad).

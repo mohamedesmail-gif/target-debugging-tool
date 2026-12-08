@@ -4,7 +4,9 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]; sys.path.insert(0, str(ROOT 
 import refresh_live as R
 for n in ('live_meta.sql', 'live_rows.sql'):
     t = R.sql_text(n, 5000)
-    assert '__MIN_DAY__' not in t and '5000' in t and 'fact.deliveries_live' in t and 'is_deleted = false' in t, n
+    assert '__MIN_DAY__' not in t and '5000' in t and 'fact.deliveries_live' in t and 'is_deleted = false' in t and 'state_code <> 48' in t and 'is_excluded is true' in t, n
+    code = '\n'.join(x for x in t.splitlines() if not x.lstrip().startswith('--'))
+    assert code.count('fact.deliveries_live') == 1, n                    # the table is read once, in the CTE lv; every count reads lv (the three filters)
 sel = re.search(r'select (cur\.business_id, .*?)\nfrom cur', R.sql_text('live_rows.sql', 1), re.S).group(1)
 parts, depth, cur_ = [], 0, ''
 for ch in sel:                                                          # split the select list on commas outside brackets
