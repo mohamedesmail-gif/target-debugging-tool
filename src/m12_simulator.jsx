@@ -966,12 +966,11 @@ function SimCostTab({ store, month, onMonth, onChange }) {
         <div style={{ display: "flex", flexWrap: "wrap", gap: 24 }}>
           <div>
             <table style={{ borderCollapse: "collapse", fontSize: 13 }}>
-              <thead><tr><th style={th}>Orders a month</th><th style={{ ...th, textAlign: "right" }}>Expected GM2 before compensation %</th><th style={{ ...th, textAlign: "right" }}>Expected GM2 after compensation %</th><th style={{ ...th, textAlign: "right" }}>Accounts</th></tr></thead>
+              <thead><tr><th style={th}>Orders a month</th><th style={{ ...th, textAlign: "right" }}>Expected GM2 before compensation %</th><th style={{ ...th, textAlign: "right" }}>Expected GM2 after compensation %</th></tr></thead>
               <tbody>{PRC_ENG.GM2_RANGE.map((g) => <tr key={g[0]} data-testid="sim-band" style={{ borderTop: `1px solid ${COLORS.panelBorder}` }}><td style={{ padding: "5px 10px" }}>{PRC_ENG.gm2RangeLabel(g, true)}</td>
-                {[[g[2], g[5]], [g[4], g[6]]].map(([v, raw], i) => <td key={i} style={{ padding: "5px 10px", textAlign: "right", fontFamily: MP_MONO }}>{pct(v, 1)}{raw < v ? <span style={{ fontSize: 11, color: COLORS.textFaint }}> (measured {pct(raw, 1)})</span> : null}</td>)}
-                <td style={{ padding: "5px 10px", textAlign: "right", fontFamily: MP_MONO, color: g[3] < 10 ? COLORS.amber : undefined }}>{fmt(g[3], 0)}</td></tr>)}</tbody>
+                {[g[2], g[4]].map((v, i) => <td key={i} style={{ padding: "5px 10px", textAlign: "right", fontFamily: MP_MONO }}>{pct(v, 1)}</td>)}</tr>)}</tbody>
             </table>
-            <div style={{ fontSize: 11.5, color: COLORS.textFaint, marginTop: 6, maxWidth: 420 }}>Fixed, not editable: September 2026 actual profit and loss (data_dev.gm_merchant_monthly) by monthly orders range, over all accounts in the range. GM2 before compensation = revenue minus every cost line except compensation; GM2 after compensation = revenue minus every cost line. A range measured below 20% is set to 20% (the measured value is shown in brackets). Accounts in amber: fewer than 10, too few to rely on.</div>
+            <div style={{ fontSize: 11.5, color: COLORS.textFaint, marginTop: 6, maxWidth: 420 }}>Fixed, not editable: September 2026 actual profit and loss (data_dev.gm_merchant_monthly) by monthly orders range, over all accounts in the range. GM2 before compensation = revenue minus every cost line except compensation; GM2 after compensation = revenue minus every cost line. A range measured below 20% is set to 20%.</div>
           </div>
           <div>
             <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>GM2 variance tolerance</div>

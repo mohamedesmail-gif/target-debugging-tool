@@ -183,7 +183,7 @@ communication, reverse, cash collection, compensation. Together they make the ta
   `python3 scripts/patch_pricing_pack.py --pack data/pricing_store_full.b64 --month-cost <file> --month-cost-from 2026-09`.
 
 **GM2 range.** `GM2_RANGE` has both GM2 before compensation and GM2 after compensation per band (September 2026, `sql/gm2_bands_sep2026.sql`).
-- No expected value is below 20% (`GM2_FLOOR`). A band measured lower is set to 20%, and the measured value is kept and shown in brackets.
+- No expected value is below 20% (`GM2_FLOOR`). A band measured lower is set to 20%. The measured value is kept in the code (`GM2_RAW`) but not shown. The table on the Cost assumptions tab has no account counts (2026-12-13).
 - Bands changed by the 20% floor:
 
 | Orders a month | Before compensation (measured) | After compensation (measured) |

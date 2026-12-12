@@ -130,7 +130,7 @@ click(btn('Main + sub accounts')); await sleep(400);
 check('VP: Main + sub accounts works without errors and shows the account table', txt().includes('Current price plan') && errors.length === 0, errors[0]);
 click(btn('Cost assumptions')); await sleep(200);
 { const bands = document.querySelectorAll('[data-testid="sim-band"]');
-  check('VP: Cost assumptions shows the 14 GM2 bands with their account counts, before and after compensation, none below 20%', bands.length === 14 && Array.from(bands).every((tr) => /\d/.test(tr.lastChild.textContent)) && txt().includes('Expected GM2 after compensation %') && txt().includes('measured 3.1%') && txt().includes('A range measured below 20% is set to 20%'));
+  check('VP: Cost assumptions shows the 14 GM2 bands before and after compensation, none below 20%, without measured values or account counts', bands.length === 14 && Array.from(bands).every((tr) => tr.querySelectorAll('td').length === 3) && txt().includes('Expected GM2 after compensation %') && !txt().includes('measured 3.1%') && !Array.from(document.querySelectorAll('th')).some((th) => th.textContent === 'Accounts') && txt().includes('A range measured below 20% is set to 20%'));
   check('VP: Cost assumptions lists the months with their own cost', !store.month_cost || (!!byTid('sim-month-cost') && Object.keys(store.month_cost).every((m) => byTid('sim-month-cost').textContent.includes(m)))); }
 check('VP: Cost assumptions tab shows', txt().includes('Middle mile cost per leg') && txt().includes('GM2 range'));
 click(btn('New merchant')); await sleep(200);
