@@ -153,28 +153,36 @@ def add_plan_fees(store, path):
 
 
 def add_month_cost(store, path, start):
-    """2026-12-06: cost per month from data_dev.gm_merchant_monthly (sql/pull_pricing_month_cost.sql), for months from `start` on."""
+    """Cost per month from data_dev.gm_merchant_monthly (sql/pull_pricing_month_cost.sql), for months from `start` on.
+    2026-12-06: first mile, last mile fixed and packaging materials per account; network rates for the other lines.
+    2026-12-13: every cost line per account, so an existing merchant's cost is its own row of the table (cost_per_merchant):
+    store.month_cost[month].cost[id] = per order [fm, lm fixed, materials (fixed + sold), mm, lm variable, hub, communication,
+    reverse, cash collection, compensation]. The month's network rates (defaults) stay for accounts without a row and new merchants."""
     keep = set(store['name']) | set(store['main'].values())
     acc = {}
     for ln in read_lines(path):
         a = ln.split('~')
-        assert len(a) == 14, ln[:80]
+        assert len(a) in (14, 17), ln[:80]
         mid, mo = a[0], a[1]
         if mo < start:
             continue
-        v = [float(x or 0) for x in a[2:]]
-        m = acc.setdefault(mo, {'cost': {}, 'S': [0.0] * 12})
+        v = [float(x or 0) for x in a[2:]] + [0.0] * (17 - len(a))
+        m = acc.setdefault(mo, {'cost': {}, 'S': [0.0] * 15})
         m['S'] = [x + y for x, y in zip(m['S'], v)]
         o = v[0]
         if o > 0 and mid in keep:
-            m['cost'][mid] = [round(v[4] / o, 6), round(v[5] / o, 6), round(v[6] / o, 6)]
+            fm, lmf, matf, lmv, hub, comm, rev, codc, mm, mats, comp = v[4], v[5], v[6], v[7], v[8], v[9], v[10], v[11], v[12], v[13], v[14]
+            m['cost'][mid] = [round(x / o, 6) for x in (fm, lmf, matf + mats, mm, lmv, hub, comm, rev, codc, comp)]
     out = {}
     for mo, m in acc.items():
-        o, succ, ret, cod_amt, fm, lmf, mat, lmv, hub, comm, rev, codc = m['S']
+        o, succ, ret, cod_amt, fm, lmf, mat, lmv, hub, comm, rev, codc, mm, mats, comp = m['S']
         out[mo] = {'source': 'data_dev.gm_merchant_monthly, period ' + mo + '-01',
                    'defaults': {'lm_var_per_success': lmv / succ if succ else None, 'hub': hub / o if o else None, 'comm': comm / o if o else None,
                                 'reverse_per_rto': rev / ret if ret else None, 'cod_pct': codc / cod_amt if cod_amt else None,
-                                'fm_per_order_default': fm / o if o else None, 'lm_fixed': lmf / o if o else None, 'mat_per_order_default': mat / o if o else None},
+                                'fm_per_order_default': fm / o if o else None, 'lm_fixed': lmf / o if o else None,
+                                'mat_per_order_default': (mat + mats) / o if o else None,
+                                'mm_per_order': mm / o if o else None, 'comp_per_order': comp / o if o else None},
+                   'totals': {'orders': o, 'cost': round(fm + lmf + mat + lmv + hub + comm + rev + codc + mm + mats + comp, 2), 'compensation': round(comp, 2)},
                    'cost': m['cost'], 'accounts': len(m['cost'])}
     store['month_cost'] = out
     store['month_cost_from'] = start

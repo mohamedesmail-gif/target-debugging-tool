@@ -51,6 +51,20 @@ The app has no embedded data: `docs/DATA_SOURCES.md` lists every data point and 
 ## Live section (new)
 Every view starts with a Live block (parcels created and picked up today, from `fact.deliveries_live`), above the targets. Feed: `jobs/refresh_live.py` writes `live.json` every minute; the page reads it. Details and rules: `docs/LIVE.md`.
 
+## Latest changes (Dec 13)
+- **VP view rebuilt** (`src/m15_vp.jsx`) as one page in this order: Live (as before), 1 Where we stand, 2 Merchant activity, 3 Sales & AMs, 4 New base.
+  - One team filter drives sections 1 to 4. It works on phones and on the web.
+  - The VP view has no merchant lists and no Daily analysis button.
+  - Cards show numbers only; every explanation is behind an info icon.
+  - The Pricing simulator button stays at the top right.
+  - Rules: `docs/METRICS.md`, "VP home (2026-12-13)".
+- **Pricing simulator:**
+  - Cost comes line by line from `data_dev.gm_merchant_monthly`.
+  - The GM2 range has GM2 before and after compensation, and no expected value is below 20%.
+  - No P&L, cost or GM2 lines for anyone. Heads and the VP get a verdict that compares the simulated GM2 after compensation with the range.
+  - The Cost assumptions tab follows the selected month.
+  - Details: `docs/DATA_SOURCES.md`, "Simulator changes of 2026-12-13".
+
 ## Latest changes (Dec 8)
 - Live section: every number now leaves out deleted parcels, Terminated parcels (`state_code` 48) and parcels of excluded businesses (`public.businesses.is_excluded`). Applies to all views, today, yesterday and the baseline. 7 Dec full day: created 181,141 -> 180,518, picked up 179,009 -> 178,436. `sql/live_meta.sql`, `sql/live_rows.sql`, `docs/LIVE.md`.
 

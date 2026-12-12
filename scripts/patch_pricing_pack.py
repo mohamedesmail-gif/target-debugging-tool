@@ -35,7 +35,7 @@ if __name__ == '__main__':
     ap.add_argument('--plan-fees')
     ap.add_argument('--fees', nargs='*')
     ap.add_argument('--month-cost')
-    ap.add_argument('--month-cost-from', default='2026-10')
+    ap.add_argument('--month-cost-from', default='2026-09')
     a = ap.parse_args()
     st = load(a.pack)
     if a.plan_fees:

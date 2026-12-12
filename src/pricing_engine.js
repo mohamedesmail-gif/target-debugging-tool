@@ -78,6 +78,8 @@ const PRC_ENG = (function () {
     fields.forEach(function (f) { A[f] = 0; });
     var rows = [], legs = {}, plans = {}, X = [], Y = {}, Z = {}, D = [], hasD = true, T = 0, hasT = true, XC = {}, hasF = true;
     var fmT = 0, lmfT = 0, matT = 0, missingCost = 0;
+    // 2026-12-13: an account's own cost lines for the month (data_dev.gm_merchant_monthly); used only when every account has them
+    var tab = { mm: 0, lmVar: 0, hub: 0, comm: 0, reverse: 0, cod: 0, comp: 0 }, allTab = recs.length > 0;
     recs.forEach(function (r) {
       var a = r.rec.a;
       for (var i = 0; i < fields.length; i++) A[fields[i]] += +a[i] || 0;
@@ -99,8 +101,13 @@ const PRC_ENG = (function () {
       var o = +a[fields.indexOf('orders')] || 0;
       if (r.cost) { fmT += r.cost[0] * o; lmfT += r.cost[1] * o; matT += r.cost[2] * o; }
       else { fmT += defaults.fmPerOrder * o; lmfT += defaults.lmFixed * o; matT += (defaults.matPerOrder || 0) * o; missingCost += o; }
+      if (r.cost && r.cost.length >= 10) {
+        tab.mm += r.cost[3] * o; tab.lmVar += r.cost[4] * o; tab.hub += r.cost[5] * o; tab.comm += r.cost[6] * o;
+        tab.reverse += r.cost[7] * o; tab.cod += r.cost[8] * o; tab.comp += r.cost[9] * o;
+      } else allTab = false;
     });
-    return { A: A, rows: rows, legs: legs, plans: plans, X: X, Y: Y, Z: Z, D: hasD ? D : null, atoAtt: hasT ? T : null, XC: hasF ? XC : null, fmT: fmT, lmfT: lmfT, matT: matT, missingCostOrders: missingCost };
+    return { A: A, rows: rows, legs: legs, plans: plans, X: X, Y: Y, Z: Z, D: hasD ? D : null, atoAtt: hasT ? T : null, XC: hasF ? XC : null, fmT: fmT, lmfT: lmfT, matT: matT, missingCostOrders: missingCost,
+      tab: allTab ? tab : null };
   }
 
   // Several months combined -> monthly average: every additive quantity x f (f = 1 / number of months)
@@ -111,7 +118,7 @@ const PRC_ENG = (function () {
     return { A: A, rows: b.rows.map(function (r) { var c = {}; for (var q in r) c[q] = r[q]; c.n = r.n * f; return c; }),
       legs: sc(b.legs), plans: sc(b.plans), X: (b.X || []).map(function (v) { return v * f; }), Y: sc(b.Y), Z: sc(b.Z),
       D: b.D ? b.D.map(function (d) { return { t: d.t, p: d.p, s: d.s, z: d.z, n: d.n * f, rq: d.rq * f, rd: d.rd * f }; }) : null,
-      atoAtt: b.atoAtt == null ? null : b.atoAtt * f, XC: b.XC ? sc(b.XC) : null, fmT: b.fmT * f, lmfT: b.lmfT * f, matT: b.matT * f, missingCostOrders: (b.missingCostOrders || 0) * f };
+      atoAtt: b.atoAtt == null ? null : b.atoAtt * f, XC: b.XC ? sc(b.XC) : null, fmT: b.fmT * f, lmfT: b.lmfT * f, matT: b.matT * f, missingCostOrders: (b.missingCostOrders || 0) * f, tab: b.tab ? sc(b.tab) : null };
   }
 
   // Sum over orders of max(COD amount - limit, 0), stored at these limits (EGP); other limits are interpolated
@@ -273,6 +280,16 @@ const PRC_ENG = (function () {
       materials: base.matT * k,
       comp: compPO * O
     };
+    // 2026-12-13: an existing merchant in the month's P&L table keeps its own cost lines (they add up to cost_per_merchant),
+    // scaled with its volume. This browser's Cost assumptions edits do not apply to these lines. Compensation: the 3-month average
+    // when chosen in Settings, else the month's own.
+    var T = base.tab;
+    if (T && C.costMonth) {
+      cost.mm = T.mm * k; cost.lmVar = T.lmVar * k; cost.hub = T.hub * k; cost.comm = T.comm * k;
+      cost.reverse = T.reverse * k; cost.cod = T.cod * k;
+      if (C.compMode !== '3m') cost.comp = T.comp * k;
+      res.costFromTable = true;
+    }
     cost.total = 0;
     for (var c in cost) if (c !== 'total') cost.total += cost[c];
     res.cost = cost;
@@ -345,13 +362,19 @@ const PRC_ENG = (function () {
   }
 
   // ---- GM2 benchmark: September 2026 actual P&L, GM2 % by monthly orders range. Fixed, not editable. ----
-  // 2026-12-06: every band recomputed on one definition, GM2 before compensation (as in the P&L), from data_dev.gm_merchant_monthly,
-  // period 2026-09-01: sum(revenues - (cost_per_merchant - total_compensation_cost)) / sum(revenues) over the accounts whose
-  // monthly orders (total_delivered_parcels) fall in the band. sql/gm2_bands_sep2026.sql. [from, to, GM2 before compensation %, accounts].
-  // Before: the first 12 bands came from an earlier file (definition not recorded) and the last two were placeholders.
-  var GM2_RANGE = [[0, 99, 0.3364, 6566], [100, 300, 0.3993, 1747], [301, 600, 0.4353, 746], [601, 1000, 0.4128, 406], [1001, 3000, 0.3747, 482],
-    [3001, 5000, 0.3201, 111], [5001, 7000, 0.2819, 42], [7001, 10000, 0.2624, 21], [10001, 16000, 0.2149, 31], [16001, 21000, 0.2521, 4],
-    [21001, 31000, 0.1738, 9], [31001, 41000, 0.1498, 3], [41001, 60000, 0.0314, 3], [60001, Infinity, 0.0974, 2]];
+  // 2026-12-06: every band recomputed on one definition from data_dev.gm_merchant_monthly, period 2026-09-01, over the accounts whose
+  // monthly orders (total_delivered_parcels) fall in the band (sql/gm2_bands_sep2026.sql):
+  //   GM2 before compensation % = sum(revenues - (cost_per_merchant - total_compensation_cost)) / sum(revenues)
+  //   GM2 after compensation %  = sum(revenues - cost_per_merchant) / sum(revenues)
+  // 2026-12-13: the expected GM2 % is never below 20%: a band under 20% is set to 20%, a band above keeps its value (GM2_FLOOR).
+  // The simulated GM2 after compensation % is compared with the band's GM2 after compensation %.
+  // [from, to, GM2 before compensation %, accounts, GM2 after compensation %, before as measured, after as measured]
+  var GM2_FLOOR = 0.20;
+  var GM2_RAW = [[0, 99, 0.3364, 6566, 0.2959], [100, 300, 0.3993, 1747, 0.3746], [301, 600, 0.4353, 746, 0.4140], [601, 1000, 0.4128, 406, 0.3932],
+    [1001, 3000, 0.3747, 482, 0.3578], [3001, 5000, 0.3201, 111, 0.3044], [5001, 7000, 0.2819, 42, 0.2648], [7001, 10000, 0.2624, 21, 0.2561],
+    [10001, 16000, 0.2149, 31, 0.1956], [16001, 21000, 0.2521, 4, 0.1434], [21001, 31000, 0.1738, 9, 0.1489], [31001, 41000, 0.1498, 3, 0.1454],
+    [41001, 60000, 0.0314, 3, 0.0195], [60001, Infinity, 0.0974, 2, 0.0830]];
+  var GM2_RANGE = GM2_RAW.map(function (b) { return [b[0], b[1], Math.max(GM2_FLOOR, b[2]), b[3], Math.max(GM2_FLOOR, b[4]), b[2], b[4]]; });
   function gm2Range(O) { for (var i = 0; i < GM2_RANGE.length; i++) if (O <= GM2_RANGE[i][1]) return GM2_RANGE[i]; return GM2_RANGE[GM2_RANGE.length - 1]; }
   function gm2RangeLabel(g, long) {
     var f = function (n) { return Math.round(n).toLocaleString('en-US'); };
@@ -428,7 +451,7 @@ const PRC_ENG = (function () {
     TYPES: TYPES, SIZES: SIZES, TYPE_NAME: TYPE_NAME, SIZE_NAME: SIZE_NAME, ZONE_NAME: ZONE_NAME, COLOUR_NAME: COLOUR_NAME,
     price: price, parseGrain: parseGrain, parseMap: parseMap, parseRtoD: parseRtoD, combine: combine, scaleBase: scaleBase,
     actual: actual, simulate: simulate, zoneLegCost: zoneLegCost, sumKeys: sumKeys, codExcess: codExcess, XB: XB,
-    GM2_RANGE: GM2_RANGE, gm2Range: gm2Range, gm2RangeLabel: gm2RangeLabel, tolOf: tolOf, TOL_NAME: TOL_NAME,
+    GM2_RANGE: GM2_RANGE, GM2_FLOOR: GM2_FLOOR, gm2Range: gm2Range, gm2RangeLabel: gm2RangeLabel, tolOf: tolOf, TOL_NAME: TOL_NAME,
     costSettings: costSettings, baseFor: baseFor, acquisition: acquisition, xcodFor: xcodFor, gm2Before: gm2Before, costMonth: costMonth, costOf: costOf
   };
 })();

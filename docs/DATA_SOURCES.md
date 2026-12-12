@@ -167,6 +167,41 @@ plan has it off); COD fee +2.7%; ATO +15%, mostly plans whose rate card has ATO 
 (1,130,523 against 1,073,931 orders).
 Not in scope yet: Flash and Paymob revenue and cost.
 
+## Simulator changes of 2026-12-13
+
+**Cost from the P&L table, line by line.** `sql/pull_pricing_month_cost.sql` now also reads middle mile (`total_mm_cost`), sold packaging materials
+(`total_materials_cost`) and compensation (`total_compensation_cost`) per account. `scripts/build_pricing.py` (`add_month_cost`) keeps, per account
+and month, these per-order rates: first mile, last mile fixed, packaging materials (fixed + sold), middle mile, last mile variable, hub,
+communication, reverse, cash collection, compensation. Together they make the table's `cost_per_merchant`.
+- An existing merchant with a row for the selected month keeps its own cost lines, scaled with its volume (`base.tab` in `src/pricing_engine.js`).
+  Check: Rabih Ecommerce, October 2026, actual cost 1,296,932.35 and compensation 14,690.00, the same as the table (`tests/pricing.mjs`).
+- A merchant without a row, and every new merchant, uses the month's network rates (Cost assumptions tab).
+- The table has September and October 2026, so `month_cost_from` is now 2026-09. A later month uses October, and August uses the September 2026 cost file.
+- Pack totals: September 223,837,035 vs `sum(cost_per_merchant)` 223,734,837. October 239,631,647 vs 239,484,684. The 0.05% gap is about 370
+  accounts per month where `cost_per_merchant` is not the sum of its lines in the table.
+- How to refresh: run the SQL with `__FROM__` = `2026-09-01` and save the result. Then run
+  `python3 scripts/patch_pricing_pack.py --pack data/pricing_store_full.b64 --month-cost <file> --month-cost-from 2026-09`.
+
+**GM2 range.** `GM2_RANGE` has both GM2 before compensation and GM2 after compensation per band (September 2026, `sql/gm2_bands_sep2026.sql`).
+- No expected value is below 20% (`GM2_FLOOR`). A band measured lower is set to 20%, and the measured value is kept and shown in brackets.
+- Bands changed by the 20% floor:
+
+| Orders a month | Before compensation (measured) | After compensation (measured) |
+|---|---|---|
+| 10,001–16,000 | 21.49% | 19.56% → 20% |
+| 16,001–21,000 | 25.21% | 14.34% → 20% |
+| 21,001–31,000 | 17.38% → 20% | 14.89% → 20% |
+| 31,001–41,000 | 14.98% → 20% | 14.54% → 20% |
+| 41,001–60,000 | 3.14% → 20% | 1.95% → 20% |
+| 60,001+ | 9.74% → 20% | 8.30% → 20% |
+
+**What people see.**
+- Nobody sees the P&L, the cost lines or a GM2 number in the simulator, the VP included. The summary has orders, revenue and ASP, and the
+  revenue breakdown has the revenue lines only.
+- Heads and the VP also see the GM2 check. It compares the simulated GM2 after compensation % with the band's expected GM2 after
+  compensation %. Only the verdict is shown (above, in line with, slightly below, below), coloured by the tolerance on the Cost assumptions tab.
+- The Cost assumptions tab follows the month picked on the Existing merchants tab, and the New merchant tab uses that month's rates too.
+
 ## Rate card: the table replaced the pricing sheet (2026-11-29)
 - The packs no longer use the pricing Google Sheet. `pricing`, `card` and `pricing_asof` come from `mart.v_pricing_rate_card` and, for the
   origin dependent plans (Ali's copy - 3-A, LC-Waikiki, Offline, SuperJet), `dim.pricing_transit_costs`. Each pack records `pricing_source`.

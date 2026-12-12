@@ -92,3 +92,28 @@ ASP = (shipping revenue + VAS revenue) ÷ delivered parcels. No view shows a shi
 ## Merchant groups (AM, team leader, head and VP views)
 
 Growers / Droppers / Stable (GR % vs the same days of last month, ±15%), Churned (picked up before, no pickup this month yet), Not activated yet (from 6 Dec 2026: never had a parcel picked up, meaning no first pickup date, no pickups this year or this month and no last activity; these were counted as churned before), New (first pickup from the 25th of last month to the 25th of this month; its pickups, delivered parcels, revenue, ASP and average per working day count from the 25th of last month, not from the 1st, and are part of every total) and Reactivations (on 25th-to-25th months: no pickup from the 25th of two months ago to the 24th of last month, pickups since the 25th of last month, active before that; counted from the 25th of last month like new merchants). Each merchant is in exactly one group; the groups add up to the portfolio.
+
+
+## VP home (2026-12-13)
+
+The page shows the VP's whole scope (every business) or one of the five teams (the team filter).
+- **Where we stand:**
+  - Pickups, ASP and retention against target, from the same scorecards as before (`orgScore`).
+  - Previous month, pickups: the same merchants' pickups in the same days of last month (`ptd`) and in the full month (`prevPicked`).
+  - Previous month, ASP and retention: last month's scorecard (`data/history/<YYYY-MM>/expected_org.json`, per head, mapped to the team), added to
+    the data as `DATA.prevOrg` by `scripts/assemble.py`.
+- **Merchant activity:** each merchant is in at most one group.
+  - Fresh churn: no pickup this month, picked up last month. Pickups = −(same days of last month).
+  - Churned: no pickup this month or last month, picked up before. Pickups = −(its last active month × working days gone ÷ working days in the month).
+  - Stopper: an existing merchant with pickups this month and a pickup in the last 30 days, but none in the last 3 working days (Fridays are
+    not working days). Pickups = this month − same days of last month.
+  - Grower or dropper: the existing rule (average per working day ±15% against the same days of last month). Pickups = this month − same days of last month.
+  - Stable, new, reactivated and not-activated merchants are in no group.
+  - Net change = the sum of the five groups.
+- **Sales & AMs:**
+  - Pace = pickups ÷ (target × share of the month's working days gone). Sales reps use new pickups and the sales month.
+  - Top 10 ranks by pace. The team table counts On track (includes Achieved), At risk and Behind with the scorecard status rule. Open a team to see each person.
+- **New base:** the sales reps' new merchants and reactivations of the sales month.
+  - Share of pickups = their pickups ÷ every pickup of the view.
+  - ASP contribution = the ASP of every merchant of the view minus their ASP without the new base, in EGP and as a share of that ASP.
+- **Not shown:** a comparison with yesterday. The data holds no copy of yesterday's groups.

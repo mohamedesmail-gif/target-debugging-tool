@@ -560,6 +560,7 @@ function DirectSales({ sales, nav }) {
   );
 }
 function LeadershipScreen({ nav, mode }) {
+  if (mode === "vp") return <VpHome nav={nav} />;   // 2026-12-13: the VP home (src/m15_vp.jsx); the heads mode below is unchanged
   // mode "vp": company cards, then Totals + one tab per segment head. mode "heads": one tab per segment (only the ones the person may see).
   const headTabs = LEAD_TABS.filter(([k]) => k !== "all" && nav.can.tab(k));
   const tabs = mode === "vp" ? [["all", "All"]] : headTabs;

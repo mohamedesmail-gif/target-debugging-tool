@@ -69,7 +69,10 @@ for (const k of H.slice(1).map((e) => e.key)) {
   }
 }
 await level('VP'); await pick('cur');
-check('back to the current month: no banner, Daily analysis is back', !banner() && !!btn('Daily analysis'));
+check('back to the current month: no banner, the VP home is back', !banner() && !!document.querySelector('[data-testid="vp-home"]'));
+await level('Heads');
+check('back to the current month: Daily analysis is back (Heads; the VP home has none since 2026-12-13)', !!btn('Daily analysis'));
+await level('VP');
 
 // the Sales level lists sales months; a sales-only month is dropped when the level has no such month
 await level('Sales');

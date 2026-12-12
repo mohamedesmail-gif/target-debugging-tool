@@ -222,7 +222,7 @@ function LevelBar({ nav, current }) {
       </nav>
       <div className="tt-bar-actions">
         <MonthPicker current={current} />
-        {nav.openDaily && !IS_HISTORY && current !== "sales" && <button data-testid="daily-btn" onClick={() => nav.openDaily(current)} style={UI.btn}><CalendarDays size={15} strokeWidth={1.75} aria-hidden="true" />Daily analysis</button>}
+        {nav.openDaily && !IS_HISTORY && current !== "sales" && current !== "vp" && <button data-testid="daily-btn" onClick={() => nav.openDaily(current)} style={UI.btn}><CalendarDays size={15} strokeWidth={1.75} aria-hidden="true" />Daily analysis</button>}
         {nav.openSimulator && <button data-testid="sim-btn" onClick={() => nav.openSimulator()} style={UI.btnPrimary}><Calculator size={15} strokeWidth={1.75} aria-hidden="true" />Pricing simulator</button>}
         {AUTH_ENABLED && (<>
           <span data-testid="user-chip" style={{ fontSize: 12.5, color: COLORS.text }}><strong>{nav.session.name}</strong><span style={{ color: COLORS.textMuted }}> · {authRoleOf(nav.session)}</span></span>

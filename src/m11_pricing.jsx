@@ -114,18 +114,20 @@ function prcDelta(a, b) { return b == null || a == null ? null : b - a; }
 function prcPctChange(a, b) { return !a || b == null ? null : (b - a) / Math.abs(a); }
 
 // 2026-12-06: compares GM2 before compensation, the definition the bands are computed on (sql/gm2_bands_sep2026.sql)
+// 2026-12-13: the verdict only, no GM2 number: the simulated GM2 after compensation % against the expected GM2 after compensation %
+// of merchants with the same orders a month (GM2 range, never below 20%). The tolerance (Cost assumptions tab) picks the colour.
 function PrcGm2Badge({ res, C }) {   // C: cost settings, for the GM2 variance tolerance (editable on the Cost assumptions tab)
-  if (!res || res.gm2bpct == null) return null;
+  if (!res || res.gm2pct == null) return null;
   const band = PRC_ENG.gm2Range(res.orders);
-  const variance = res.gm2bpct - band[2];
+  const variance = res.gm2pct - band[4];
   const tol = PRC_ENG.tolOf(variance, C && C.tolG != null ? C : { tolG: -0.01, tolY: -0.04 });
   const col = tol === "g" ? COLORS.teal : tol === "y" ? COLORS.amber : COLORS.coral;
   const bg = tol === "g" ? COLORS.tealDim : tol === "y" ? COLORS.amberDim : COLORS.coralDim;
+  const head = variance >= 0 ? "Above the expected GM2" : tol === "g" ? "In line with the expected GM2" : tol === "y" ? "Slightly below the expected GM2" : "Below the expected GM2";
   return (
-    <div style={{ background: bg, border: `1px solid ${COLORS.panelBorder}`, borderRadius: THEME.radius.tile, padding: "12px 16px", fontSize: 13, lineHeight: 1.5 }}>
-      <strong style={{ color: col }}>GM2 before compensation {pct(res.gm2bpct, 1)}</strong> against an expected{" "}
-      <strong>{pct(band[2], 1)}</strong> for merchants doing {PRC_ENG.gm2RangeLabel(band, true)} orders a month ({fmt(band[3], 0)} account{band[3] === 1 ? "" : "s"} in this range in September 2026{band[3] < 10 ? ", too few to rely on" : ""})
-      {" — "}{variance >= 0 ? "above" : (Math.abs(variance) * 100).toFixed(1) + " points below"} the benchmark.
+    <div data-testid="gm2-verdict" data-tol={tol} data-gap={variance.toFixed(4)} style={{ background: bg, border: `1px solid ${COLORS.panelBorder}`, borderRadius: THEME.radius.tile, padding: "12px 16px", fontSize: 13, lineHeight: 1.5 }}>
+      <strong style={{ color: col }}>{head}</strong> after compensation for merchants doing {PRC_ENG.gm2RangeLabel(band, true)} orders a month
+      {" "}({fmt(band[3], 0)} account{band[3] === 1 ? "" : "s"} in this range in September 2026{band[3] < 10 ? ", too few to rely on" : ""}).
     </div>
   );
 }

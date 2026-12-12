@@ -67,7 +67,7 @@ root.render(React.createElement(TT, { payload: PAYLOAD })); await sleep(200);
 const AUTH_ON = false;
 {
   const L0 = txt();
-  check('no login screen: the app opens straight on the VP view with every level available', !btn('Continue with Google') && L0.includes('Activity analysis') && !btn('Sign out') && !document.querySelector('[data-testid="user-chip"]') && ['VP', 'Heads', 'Team leaders', 'Sales', 'AMs'].every((l) => !!btn(l)));
+  check('no login screen: the app opens straight on the VP view with every level available', !btn('Continue with Google') && L0.includes('Where we stand') && !btn('Sign out') && !document.querySelector('[data-testid="user-chip"]') && ['VP', 'Heads', 'Team leaders', 'Sales', 'AMs'].every((l) => !!btn(l)));
   check('the app file contains no data: it is code only (< 1 MB) and every number comes from the payload', fs.statSync(new URL('../dist/target_tracker.jsx', import.meta.url)).size < 1e6 && !fs.readFileSync(new URL('../dist/target_tracker.jsx', import.meta.url), 'utf8').includes('ImbeR25m9'));
   check('growth window: days compared and working days of the same days last month come from the data (not fixed numbers)', PAYLOAD.data.ptdDays === PAYLOAD.org.days && PAYLOAD.data.wdPtd === PAYLOAD.org.days - [...Array(PAYLOAD.org.days).keys()].filter((i) => new Date(Date.UTC(2026, Number(PAYLOAD.data.asOf.slice(5, 7)) - 2, 1 + i)).getUTCDay() === 5).length);
 }
@@ -325,10 +325,61 @@ const tabBtn = (t) => Array.from(document.querySelectorAll('button')).find((b) =
 const showList = async (v) => { setSel(listSel(), v); await sleep(120); };
 check('the VP lands on the VP screen with the level bar', landedOnVp);
 click(btn('VP')); await sleep(150); p = txt();
-check('VP screen: Sameh Shaheen, 5 segments / ' + PAYLOAD.org.tls.length + ' team leaders / ' + PAYLOAD.org.ams.length + ' AMs / ' + PAYLOAD.org.sales.length + ' sales, head tabs: Totals + the five segments', p.includes('Sameh Shaheen') && p.includes('5 segments · ' + PAYLOAD.org.tls.length + ' team leaders · ' + PAYLOAD.org.ams.length + ' AMs · ' + PAYLOAD.org.sales.length + ' sales') && tabsNow().join('|') === 'Key Accounts|Growth Fashion|Growth General Trade|Growth Cosmetics|Startups' && !!tabBtn('Totals'), tabsNow().join('|'));
-check('VP and Heads are separate tabs in the view level bar', pillsNow().join('|') === 'VP|Heads|Team leaders|Sales|AMs', pillsNow().join('|'));
+// ===== VP home (2026-12-13): Live, 1 Where we stand, 2 Merchant activity, 3 Sales & AMs, 4 New base; one team filter; no merchant lists
 const secs = () => Array.from(document.querySelectorAll('h2')).map((x) => x.textContent.trim()); const six = (t) => secs().findIndex((x) => x.startsWith(t));
-check('sections in order: Pickups, ASP, Retention, Activity analysis, Top 10 and Bottom 10 (no Main view, Base or Activity section)', six('Pickups') >= 0 && six('Pickups') < six('ASP') && six('ASP') < six('Retention') && six('Retention') < six('Activity analysis') && six('Activity analysis') < six('Top 10 and Bottom 10') && !p.includes('Main view') && six('Base') < 0 && six('Activity') === six('Activity analysis'), secs().join('|'));
+check('VP home: Sameh Shaheen, sections Live, 1 Where we stand, 2 Merchant activity, 3 Sales & AMs, 4 New base, in that order', p.includes('Sameh Shaheen') && secs().join('|') === 'Live|1 · Where we stand|2 · Merchant activity|3 · Sales & AMs|4 · New base', secs().join('|'));
+check('VP and Heads are separate tabs in the view level bar', pillsNow().join('|') === 'VP|Heads|Team leaders|Sales|AMs', pillsNow().join('|'));
+check('VP home: pricing simulator button in the top bar, no Daily analysis button', !!document.querySelector('[data-testid="sim-btn"]') && !document.querySelector('[data-testid="daily-btn"]'));
+check('VP home: no merchant lists (no activity cards with merchant lists, no Top 10 and Bottom 10 merchants, no Merchant detail)', !Array.from(document.querySelectorAll('button')).some((x) => /^Show the merchants behind/.test(x.getAttribute('aria-label') || '')) && !p.includes('Top 10 and Bottom 10') && !p.includes('Merchant detail') && !p.includes('Activity analysis'));
+check('VP home: a section link for each section and a team filter with All teams and the five teams', ['Live', '1 · Where we stand', '2 · Merchant activity', '3 · Sales & AMs', '4 · New base'].every((t) => !!btn(t)) && ['All teams', 'Key Accounts', 'Growth Fashion', 'Growth Cosmetics', 'Growth General Trade', 'Startups'].every((t) => !!document.querySelector('[data-testid^="vp-chip-"]') && Array.from(document.querySelectorAll('[data-testid^="vp-chip-"]')).some((b) => b.textContent.trim() === t)));
+{ // independent: every merchant of the VP (AM portfolios, VP-only groups, sales reps' merchants in no portfolio), each once
+  const VPM = new Map(); Object.values(PAYLOAD.data.ams).forEach((a) => a.merchants.forEach((m) => VPM.set(m.id, m))); Object.values(PAYLOAD.data.vpExtra || {}).forEach((g) => g.merchants.forEach((m) => VPM.has(m.id) || VPM.set(m.id, m))); ((PAYLOAD.data.salesExtra || {}).merchants || []).forEach((m) => VPM.has(m.id) || VPM.set(m.id, m));
+  const D = PAYLOAD.data, PACE = D.wdElapsed / D.wdFull, card = (t) => (document.querySelector('[data-testid="' + t + '"]') || {}).textContent || '';
+  const ptd = [...VPM.values()].reduce((a, m) => a + (m.ptd || 0), 0), prevFull = [...VPM.values()].reduce((a, m) => a + (m.prevPicked || 0), 0);
+  check('VP pickups card: ' + n0(EL.all.pickups) + ' of ' + n0(EL.all.target) + ' (' + tl(EL.all.achv * 100, 1) + '%), status ' + EL.all.status, card('vp-pickups').includes(n0(EL.all.pickups)) && card('vp-pickups').includes('of ' + n0(EL.all.target) + ' · ' + tl(EL.all.achv * 100, 1) + '%') && card('vp-pickups').includes(EL.all.status), card('vp-pickups').slice(0, 160));
+  check('VP pickups card: last month same days ' + n0(ptd) + ' and full month ' + n0(prevFull) + ' (numbers, not only a %)', card('vp-pickups').includes(n0(ptd)) && card('vp-pickups').includes(n0(prevFull)) && card('vp-pickups').includes(n0(EL.all.pickups - ptd).replace('-', '−')), card('vp-pickups'));
+  const PK = (() => { const y = +D.asOf.slice(0, 4), mo = +D.asOf.slice(5, 7) - 1; return mo ? y + '-' + String(mo).padStart(2, '0') : (y - 1) + '-12'; })();
+  const PE = JSON.parse(fs.readFileSync(new URL('../data/history/' + PK + '/expected_org.json', import.meta.url), 'utf8')).vp;
+  check('VP ASP card: ' + tl(EL.all.asp, 1) + ' vs target ' + tl(EL.all.aspTarget, 1) + ', last month ' + tl(PE.asp, 1), card('vp-asp').includes(tl(EL.all.asp, 1)) && card('vp-asp').includes('target ' + tl(EL.all.aspTarget, 1)) && card('vp-asp').includes(tl(PE.asp, 1)), card('vp-asp'));
+  check('VP retention card: ' + tl(EL.all.retention * 100, 1) + '%, last month ' + tl(PE.retention * 100, 1) + '%', card('vp-retention').includes(tl(EL.all.retention * 100, 1) + '%') && card('vp-retention').includes(tl(PE.retention * 100, 1) + '%'), card('vp-retention'));
+  const words = ['vp-pickups', 'vp-asp', 'vp-retention'].map((t) => card(t)).join(' ');
+  check('VP cards hold numbers only: explanations sit in the info icons', !/should be|working days|from that month/.test(words) && document.querySelectorAll('[data-testid="vp-pickups"] [aria-label="How this is calculated"]').length === 1);
+  const tt = document.querySelector('[data-testid="vp-team-targets"]'), trs = tt ? Array.from(tt.querySelectorAll('tbody tr')) : [];
+  check('Where we stand: one row per team and All teams, pickups match each team\'s scorecard', trs.length === 6 && ['Key', 'Growth - Fashion', 'Startups'].every((k) => trs.some((r) => r.textContent.includes(n0(EL[k].pickups)))), trs.map((r) => r.textContent.slice(0, 40)).join(' | '));
+  // merchant activity, from the merchants' own fields
+  const STOP = (() => { const d = new Date(D.asOf + 'T00:00:00Z'); let n = 0; for (;;) { if (d.getUTCDay() !== 5) { n++; if (n === 3) break; } d.setUTCDate(d.getUTCDate() - 1); } return d.toISOString().slice(0, 10); })();
+  const D30 = (() => { const d = new Date(D.asOf + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() - 30); return d.toISOString().slice(0, 10); })();
+  const standing = (m) => { if (m.newThisMonth) return 'New'; if (m.reactivated) return 'R'; if (!m.jd && !m.lastActivity && !(m.mtd > 0) && !Object.values(m.monthly || {}).some((v) => v > 0)) return 'N'; if (!(m.mtdAvgDaily > 0)) return 'C';
+    const pa = D.wdPtd ? (m.ptd || 0) / D.wdPtd : 0; if (!(pa > 0)) return 'G'; const g = (m.mtdAvgDaily - pa) / pa * 100; return g >= 15 ? 'G' : g <= -15 ? 'D' : 'S'; };
+  const grpOf = (m) => { const s = standing(m); if (s === 'C') return (m.prevPicked || 0) > 0 ? 'fresh' : 'churned'; if (!['G', 'D', 'S'].includes(s)) return null; if ((m.mtd || 0) > 0 && m.lastActivity && m.lastActivity < STOP && m.lastActivity >= D30) return 'stopper'; return s === 'G' ? 'grower' : s === 'D' ? 'dropper' : null; };
+  const volOf = (m, g) => { if (g === 'fresh') return -(m.ptd || 0); if (g === 'churned') { const ks = D.monthKeys; for (let i = ks.length - 1; i >= 0; i--) { const v = (m.monthly || {})[ks[i]] || 0; if (v > 0) return -v * PACE; } return 0; } return (m.mtd || 0) - (m.ptd || 0); };
+  const A = { grower: [0, 0], dropper: [0, 0], stopper: [0, 0], fresh: [0, 0], churned: [0, 0] }; VPM.forEach((m) => { const g = grpOf(m); if (g) { A[g][0]++; A[g][1] += volOf(m, g); } });
+  const sg = (v) => (v > 0 ? '+' : v < 0 ? '−' : '±') + n0(Math.abs(Math.round(v)));
+  check('Merchant activity (pickups): growers ' + sg(A.grower[1]) + ', droppers ' + sg(A.dropper[1]) + ', stoppers ' + sg(A.stopper[1]) + ', fresh churn ' + sg(A.fresh[1]) + ', churned ' + sg(A.churned[1]), Object.keys(A).every((k) => card('vp-act-' + k).includes(sg(A[k][1])) && card('vp-act-' + k).includes(n0(A[k][0]) + ' merchants')), Object.keys(A).map((k) => card('vp-act-' + k)).join(' | '));
+  click(btn('Merchants')); await sleep(80);
+  check('Merchant activity, Merchants: the cards and the All teams row show the merchant counts ' + Object.keys(A).map((k) => A[k][0]).join(' / '), Object.keys(A).every((k) => card('vp-act-' + k).includes(n0(A[k][0]))) && Array.from(document.querySelectorAll('[data-testid="vp-act-table"] tbody tr')).find((r) => r.textContent.startsWith('All teams')).textContent.includes(n0(A.grower[0])), Object.keys(A).map((k) => card('vp-act-' + k)).join(' | '));
+  click(btn('Pickups')); await sleep(60);
+  check('Merchant activity table: no "vs yesterday" column, one row per team and All teams', !document.querySelector('[data-testid="vp-act-table"]').textContent.includes('yesterday') && document.querySelectorAll('[data-testid="vp-act-table"] tbody tr').length === 6);
+  // sales & AMs
+  const top = document.querySelectorAll('[data-testid="vp-top10"] tbody tr');
+  check('Sales & AMs: top 10 account managers by default', top.length === 10 && btn('Account managers').getAttribute('aria-pressed') === 'true');
+  const keyAms = PAYLOAD.org.ams.filter((a) => a.team === 'Key').length;
+  click(document.querySelector('[data-testid="vp-team-Key"]')); await sleep(80);
+  check('All AMs by team: clicking Key Accounts opens its ' + keyAms + ' AMs, clicking again closes them', document.querySelectorAll('[data-testid="vp-person"]').length === keyAms, String(document.querySelectorAll('[data-testid="vp-person"]').length));
+  click(document.querySelector('[data-testid="vp-team-Key"]')); await sleep(60);
+  check('All AMs by team: closed again', document.querySelectorAll('[data-testid="vp-person"]').length === 0);
+  click(btn('Sales reps')); await sleep(80);
+  check('Sales & AMs: the Sales reps switch shows the top sales reps and the sales reps by team', document.querySelectorAll('[data-testid="vp-top10"] tbody tr').length === Math.min(10, PAYLOAD.org.sales.length) && txt().includes('All sales reps by team'));
+  click(btn('Account managers')); await sleep(60);
+  // new base
+  const nbN = PAYLOAD.org.sales.reduce((a, s) => a + (s.a.newMerchants || 0) + (s.a.reactMerchants || 0), 0), nbP = PAYLOAD.org.sales.reduce((a, s) => a + (s.a.newPicked || 0), 0);
+  check('New base: ' + nbN + ' merchants and ' + n0(nbP) + ' pickups (= the fresh sales of the scorecard, ' + n0(EL.all.fresh) + '), share of pickups and ASP contribution shown', card('vp-nb-merchants').includes(n0(nbN)) && card('vp-nb-pickups').includes(n0(nbP)) && nbP === EL.all.fresh && /%/.test(card('vp-nb-share')) && /EGP/.test(card('vp-nb-contrib')), card('vp-nb-pickups'));
+  // the team filter
+  click(document.querySelector('[data-testid="vp-chip-Key"]')); await sleep(120);
+  check('team filter Key Accounts: the pickups card shows the Key scorecard (' + n0(EL.Key.pickups) + ') and the top 10 only Key AMs', card('vp-pickups').includes(n0(EL.Key.pickups)) && Array.from(document.querySelectorAll('[data-testid="vp-top10"] tbody tr')).every((r) => r.textContent.includes('Key Accounts')), card('vp-pickups').slice(0, 60));
+  click(document.querySelector('[data-testid="vp-chip-all"]')); await sleep(80);
+  check('VP home: no runtime errors', errors.length === 0, errors.slice(0, 2).join(' | '));
+}
 const standCheck = async (E, tag) => {
   const q0 = txt(), q = await txtT();   // q0: what is written on the page; q: plus the info icons
   check(tag + ' pickups: monthly target ' + n0(E.target) + ', pickups so far ' + n0(E.pickups) + ' = ' + tl(E.achv * 100, 1) + '% of the monthly target; no helper text under the target', q.includes('Monthly pickups target') && q.includes(n0(E.target)) && q.includes('Pickups so far') && q.includes(n0(E.pickups)) && q.includes(tl(E.achv * 100, 1) + '% of the monthly target') && !q0.includes('from the targets sheet'));
@@ -352,7 +403,6 @@ const listCheck = async (E, tag, only) => {
   }
   await showList('pickups-growth');
 };
-await standCheck(EL.all, 'VP');
 // ===== Live section (fact.deliveries_live snapshot in window.PORTAL_CONFIG.live): above the targets on every view, adding up only the merchants of the view's portfolio
 const LV = window.PORTAL_CONFIG.live, LVI = Object.fromEntries(LV.cols.map((c, i) => [c, i])), LVR = new Map(LV.rows.map((r) => [r[0], r]));
 const liveSumOf = (ids, k) => ids.reduce((a, id) => a + (LVR.has(id) ? LVR.get(id)[LVI[k]] : 0), 0);
@@ -374,7 +424,7 @@ const liveCheck = (tag, ids) => {
 };
 {
   const h2 = Array.from(document.querySelectorAll('h2')).map((x) => x.textContent.trim());
-  check('VP: the Live section comes first, before Pickups, ASP and Retention', h2[0] === 'Live' && h2.indexOf('Live') < h2.indexOf('Pickups'), h2.slice(0, 4).join('|'));
+  check('VP: the Live section comes first, before Where we stand', h2[0] === 'Live' && h2.indexOf('Live') < h2.indexOf('1 · Where we stand'), h2.slice(0, 4).join('|'));
   const vpIds = LV.rows.map((r) => r[0]);   // the VP counts EVERY business of the live file, with no condition
   liveCheck('VP', vpIds);
   check('VP Live: the clock line names the newest row of the table', /Snapshot · Today 23:50/.test(document.querySelector('[data-testid="live-clock"]').textContent) || /Live · Today 23:50/.test(document.querySelector('[data-testid="live-clock"]').textContent), document.querySelector('[data-testid="live-clock"]').textContent);
@@ -394,21 +444,12 @@ const liveCheck = (tag, ids) => {
   click(btn('Picked up by merchant')); await sleep(60);
   check('VP Live: pressing the button again closes the list', !document.querySelector('[data-testid="live-list"]'));
 }
-check('VP: no head names anywhere (segments only)', !/Abed Ali/.test(txt()) && !!tabBtn('Key Accounts'));
-check('VP: no heads table any more, tabs instead', !Array.from(document.querySelectorAll('thead th')).some((x) => x.textContent.trim() === 'Pickups / monthly target'));
-{ // activity analysis: every card is clickable and opens the merchants behind it with business id, name, segment and AM
-  const showBtn = (label) => Array.from(document.querySelectorAll('button')).find((x) => x.getAttribute('aria-label') === 'Show the merchants behind ' + label);
-  const listCount = () => { const r = document.querySelector('[data-testid="act-list"]'); const m = r && r.querySelector('h3').textContent.match(/([\d,]+) merchants/); return m ? Number(m[1].replace(/,/g, '')) : null; };
-  const cnt = {}; const labels = ['Total portfolio', 'Total pickups', 'Active merchants', 'Net change', 'New merchants', 'Growers', 'Droppers', 'Stable', 'Churned', 'Not activated yet', 'New', 'Reactivations'];
-  for (const l of labels) { click(showBtn(l)); await sleep(60); cnt[l] = listCount(); click(showBtn(l)); await sleep(30); }
-  check('activity analysis: all twelve cards are clickable and open a merchant list', labels.every((l) => cnt[l] != null && cnt[l] >= 0), JSON.stringify(cnt));
-  check('activity analysis: Growers + Droppers + Stable + Churned + Not activated yet + New + Reactivations = Total portfolio ' + n0(EL.all.portfolio), cnt.Growers + cnt.Droppers + cnt.Stable + cnt.Churned + cnt['Not activated yet'] + cnt.New + (cnt.Reactivations || 0) === EL.all.portfolio && cnt['Total portfolio'] === EL.all.portfolio, JSON.stringify(cnt));
-  check('activity analysis: active merchants list = ' + n0(EL.all.active), cnt['Active merchants'] === EL.all.active);
+{ // data checks (no screen): portfolio from public.businesses, reactivations, new-merchant window, VP-only merchants
   { // portfolio from public.businesses, reactivations, and the VP-only Box / no-segment merchants (roster_rows.json = the pull: scope 'am' / 'vp')
     const RR = JSON.parse(fs.readFileSync(new URL('../data/roster_rows.json', import.meta.url), 'utf8'));
     const amRows = RR.filter((r) => r[8] !== 'vp' && r[8] !== 'sales'), vpRows = RR.filter((r) => r[8] === 'vp'), slRows = RR.filter((r) => r[8] === 'sales');
     const allM = Object.values(PAYLOAD.data.ams).flatMap((a) => a.merchants).concat(Object.values(PAYLOAD.data.vpExtra || {}).flatMap((g) => g.merchants), SALES_X);
-    check('portfolio = merchants of the AMs in public.businesses (' + n0(amRows.length) + ' AM merchants) + the VP-only merchants (' + n0(vpRows.length) + ') + the sales reps\' merchants in no AM portfolio (' + n0(slRows.length) + ')', Object.values(PAYLOAD.data.ams).reduce((a, x) => a + x.merchants.length, 0) === amRows.length && cnt['Total portfolio'] === amRows.length + vpRows.length + slRows.length);
+    check('portfolio = merchants of the AMs in public.businesses (' + n0(amRows.length) + ' AM merchants) + the VP-only merchants (' + n0(vpRows.length) + ') + the sales reps\' merchants in no AM portfolio (' + n0(slRows.length) + ')', Object.values(PAYLOAD.data.ams).reduce((a, x) => a + x.merchants.length, 0) === amRows.length && EL.all.portfolio === amRows.length + vpRows.length + slRows.length);
     const CMI = Number(PAYLOAD.data.asOf.slice(5, 7)) - 1, pk = (r, i) => Number(r[6].split(';')[i].split(',')[3]);
     // 25th-to-25th months: reactivation = not new, no pickup from the 25th of two months ago to the 24th of last month (daily pack 1st..24th of last month
     // + data/prev_window_active.json for the 25th..end of two months ago), pickups since the 25th of last month, active before (first pickup before the window, or an earlier month)
@@ -421,8 +462,7 @@ check('VP: no heads table any more, tabs instead', !Array.from(document.querySel
     const flagged = allM.filter((m) => m.reactivated).map((m) => m.id);
     check('reactivation flag (25th-to-25th months) = no pickup in the previous window, pickups since the 25th of last month, active before (' + expR.length + ' merchants, from the raw monthly packs)', flagged.length === expR.length && expR.every((i) => flagged.includes(i)));
     const expRC = allM.filter((m) => m.reactivated && !m.newThisMonth).length;
-    check('VP Reactivations card = reactivated merchants that are not new (' + expRC + ')', cnt.Reactivations === expRC, String(cnt.Reactivations));
-    check('reactivated merchants count in the totals: Total pickups includes their ' + n0(allM.filter((m) => m.reactivated).reduce((a, m) => a + m.mtd, 0)) + ' pickups', cnt['Total pickups'] != null && EL.all.mtdAll === allM.reduce((a, m) => a + m.mtd, 0));
+    check('reactivated merchants count in the totals: Total pickups includes their ' + n0(allM.filter((m) => m.reactivated).reduce((a, m) => a + m.mtd, 0)) + ' pickups', EL.all.mtdAll === allM.reduce((a, m) => a + m.mtd, 0));
     // new-merchant window: a new merchant (first pickup from the 25th of last month) is measured from that day; the raw daily pack starts on the 1st of last month
     const NF = PAYLOAD.data.newFrom, D0 = new Date(PAYLOAD.data.asOf.slice(0, 8) + '01T00:00:00Z'); D0.setUTCMonth(D0.getUTCMonth() - 1);
     const NFI = Math.round((new Date(NF + 'T00:00:00Z') - D0) / 864e5), sinceNF = (r) => r[7].split(';').slice(NFI).reduce((a, d) => a + Number(d.split(',')[3]), 0);
@@ -432,46 +472,8 @@ check('VP: no heads table any more, tabs instead', !Array.from(document.querySel
     const FIVE = ['Key-Account', 'Growth-Fashion', 'Growth-Cosmetics', 'Growth-General-Trade', 'Startups'];
     const vpSegs = new Set(vpRows.map((r) => r[3] === 'Box' ? 'Box' : (r[3] == null || r[3] === 'Non') ? 'No segment' : FIVE.includes(r[3]) ? 'No AM' : 'Other segments'));
     check('VP-only merchants are Box / no segment / other segments / five-segment merchants with no AM of the roster, and only active ones (pickups this month)', vpRows.every((r) => pk(r, CMI) > 0 || sinceNF(r) > 0) && [...vpSegs].every((g) => ['Box', 'No segment', 'Other segments', 'No AM'].includes(g)), [...vpSegs].join('|'));
-    const vt = txt(); check('VP segment table lists Box and No segment like the other segments', vt.includes('Box') && vt.includes('No segment'));
   }
-  click(showBtn('Growers')); await sleep(80);
-  { // aggregated view of the card (VP: per segment), above the merchant list; clicking a segment narrows the list
-    const gt = document.querySelector('[data-testid="act-list"] [data-testid="act-groups"]');
-    const gRows = gt ? Array.from(gt.querySelectorAll('tbody tr')) : [];
-    const nAll = listCount(), totRow = gRows[gRows.length - 1], tc = totRow ? Array.from(totRow.querySelectorAll('td')).map((x) => x.textContent.trim()) : [];
-    check('View merchants (VP) opens an aggregated view per segment whose total = the merchants of the card (' + nAll + ')', !!gt && gt.querySelector('thead th').textContent.trim() === 'Segment' && tc[0] === 'Total' && tc[1] === n0(nAll), tc.join(' | '));
-    const first = gRows[0], fc = Array.from(first.querySelectorAll('td')).map((x) => x.textContent.trim()); click(first); await sleep(80);
-    check('clicking a segment row narrows the merchant list to that segment (' + fc[0] + ': ' + fc[1] + ')', listCount() === Number(fc[1].replace(/,/g, '')) && Array.from(document.querySelectorAll('[data-testid="act-merchants"] tbody tr')).every((r) => r.querySelectorAll('td')[2].textContent.trim() === fc[0]), String(listCount()));
-    click(btn('Show all')); await sleep(60);
-  }
-  const hdr = Array.from(document.querySelectorAll('[data-testid="act-merchants"] thead th')).map((x) => x.textContent.trim()).join('|');
-  check('merchant list columns start with Business ID | Merchant | Segment | Account manager', hdr.startsWith('Business ID|Merchant|Segment|Account manager|'), hdr);
-  const row = document.querySelector('[data-testid="act-merchants"] tbody tr'); const c0 = Array.from(row.querySelectorAll('td')).map((x) => x.textContent.trim());
-  check('merchant list row has an id, a name, a known segment and an account manager', c0[0] && c0[1] && /Key Accounts|Growth Fashion|Growth Cosmetics|Growth General Trade|Startups|Other/.test(c0[2]) && c0[3], c0.join(' | '));
-  click(showBtn('Growers')); await sleep(40); }
-{ // VP tabs: Totals, then one tab per segment head with team leader tabs and a team member drop-down
-  click(tabBtn('Key Accounts')); await sleep(200); const q = txt();
-  check('VP > Key Accounts tab: the head\'s own cards, then Totals + one tab per team leader', q.includes('Ahmed Saleh') && q.includes('Mostafa Elsaeied') && !q.includes('Abed Ali') && !!tabBtn('Totals') && (q.match(/Monthly pickups target/g) || []).length === 2);
-  click(tabBtn('Ahmed Saleh')); await sleep(200);
-  const mem = document.querySelector('select[aria-label="Team member"]');
-  check('VP > Key Accounts > Ahmed Saleh: Totals pill and a Team member drop-down with his AMs and sales', !!mem && Array.from(mem.options).map((o) => o.textContent).join('|').includes('Farha Aly Saad') && Array.from(mem.options).map((o) => o.textContent).join('|').includes('Ahmed Sayed Ahmed') && txt().includes('Activity analysis'));
-  setSel(mem, Array.from(mem.options).find((o) => o.textContent === 'Farha Aly Saad').value); await sleep(250);
-  check('picking Farha in the drop-down shows her business-level details', txt().includes('Farha Aly Saad · business level') && txt().includes('Activity analysis'));
-  click(tabBtn('Totals')); await sleep(100); }
-
-check('Top 10 and Bottom 10: the default view is pickups MTD avg daily vs PMTD (GR %), and the dropdown holds pickups growth, ASP growth, DSR and VAS only', listSel().value === 'pickups-growth' && !!panelOf('Top 10 merchants by pickups growth') && !!panelOf('Bottom 10 merchants by pickups growth') && Array.from(listSel().options).map((o) => o.value).join('|') === 'pickups-growth|asp-growth|dsr|vas', Array.from(listSel().options).map((o) => o.value).join('|'));
-check('only one list view is on screen at a time (the others live in the dropdown)', !panelOf('Top 10 merchants by ASP growth') && !panelOf('Top 10 VAS users'));
-check('removed from the dropdown: retention target, fresh sales target, churn target, merchants by pickups, merchants by ASP, growers and droppers, pickups / ASP target lists', !/Retention target|Fresh sales target|Churn target|Merchants by pickups|Merchants by ASP|Growers and droppers|did not hit their pickups target|gap contributors/.test(Array.from(listSel().options).map((o) => o.textContent).join('|')));
-await listCheck(EL.all, 'VP');
-{ const heads = (el) => Array.from(el.querySelector('table').querySelectorAll('th')).map((x) => x.textContent.trim()).join('|');
-  await showList('pickups-growth'); const hp1 = heads(panelOf('Top 10 merchants by pickups growth')), hp2 = heads(panelOf('Bottom 10 merchants by pickups growth'));
-  check('pickups lists: # | Merchant | MTD avg daily | PMTD avg daily | Delta | GR %', hp1 === '#|Merchant|MTD avg daily|PMTD avg daily|Delta|GR %' && hp1 === hp2, hp1);
-  await showList('asp-growth'); const ha1 = heads(panelOf('Top 10 merchants by ASP growth')), ha2 = heads(panelOf('Bottom 10 merchants by ASP growth'));
-  check('ASP lists: # | Merchant | MTD ASP | PMTD ASP | Delta | GR % | Parcels', ha1 === '#|Merchant|MTD ASP|PMTD ASP|Delta|GR %|Parcels' && ha1 === ha2, ha1);
-  const r1 = panelOf('Top 10 merchants by ASP growth').querySelector('tbody tr').textContent;
-  check('ASP list: the first row has a positive delta and GR %', /\+\d/.test(r1), r1);
-  await showList('pickups-growth'); const r0 = panelOf('Top 10 merchants by pickups growth').querySelector('tbody tr').textContent, rb = panelOf('Bottom 10 merchants by pickups growth').querySelector('tbody tr').textContent;
-  check('pickups lists: top row grows (+), bottom row drops (−)', /\+\d/.test(r0) && /−\d/.test(rb), r0 + ' / ' + rb); }
+}
 check('info icons on the leadership screen (>= 10)', infoCount() >= 10, String(infoCount()));
 // Heads screen: one tab per team
 click(btn('Heads')); await sleep(200); p = txt();
@@ -790,17 +792,13 @@ if (AUTH_ON) {
   const expActive = new Set(inSeg.map((m) => rootOf(m.id))).size;
   const card = (label) => { const c = Array.from(document.querySelectorAll('div')).find((d) => d.children.length >= 2 && d.firstElementChild && d.firstElementChild.textContent.trim().toLowerCase().startsWith(label.toLowerCase()) && d.textContent.length < 160); return c ? c.textContent : ''; };
   if (AUTH_ON) { await signOutUI(); await signInAs('Sameh Shaheen'); } else { if (btn('Back to portfolio overview') || btn('Back to Target Tracker')) await backToTracker(); click(btn('VP')); await sleep(200); }
-  check('VP view has a Daily analysis button', !!btn('Daily analysis'));
+  check('VP home has no Daily analysis button (2026-12-13: no merchant details in the VP view)', !btn('Daily analysis'));
+  click(btn('Heads')); await sleep(200);
   click(btn('Daily analysis')); await waitFor(() => /What stands out/.test(txt()), 8000);
   const dt = txt();
-  check('Daily analysis opens for the VP with the insight box, segment table and merchant lists', /What stands out/.test(dt) && /By segment/.test(dt) && /Absent · /.test(dt) && /Droppers · /.test(dt) && /Growers · /.test(dt) && /On risk · /.test(dt));
-  const CO = JSON.parse(fs.readFileSync('data/company_daily.json', 'utf8')).rows, coLast = CO[lastK];
-  const numC = (t) => Number((t.match(/[\d,]+/) || ['0'])[0].replace(/,/g, ''));
-  check('VP Daily analysis total volume = all pickups of the company on the last day (' + coLast[0] + ')', numC(card('Total volume')) === coLast[0], card('Total volume'));
-  check('VP Daily analysis other pickups = company total minus the merchants of the VP scope (' + (coLast[0] - expVol) + ')', numC(card('Other pickups')) === coLast[0] - expVol, card('Other pickups'));
-  check('VP Daily analysis box pickups = company box pickups (' + coLast[3] + ')', numC(card('Box pickups')) === coLast[3], card('Box pickups'));
-  check('VP Daily analysis accounts = merchants of the VP scope (every business: 5 segments, Box, no segment, no AM, other segments) minus folded sub-accounts (' + expActive + ')', dt.includes(expActive.toLocaleString('en-US') + ' accounts'), (dt.match(/[\d,]+ accounts in/) || [''])[0]);
-  check('Daily analysis shows all five segments and a Total row', ['Key Accounts', 'Growth Fashion', 'Growth Cosmetics', 'Growth General Trade', 'Startups', 'Total'].every((x) => dt.includes(x)));
+  check('Daily analysis opens for a head with the insight box, segment table and merchant lists', /What stands out/.test(dt) && /By segment/.test(dt) && /Absent · /.test(dt) && /Droppers · /.test(dt) && /Growers · /.test(dt) && /On risk · /.test(dt));
+  void expVol; void expActive; void card;
+  check('Daily analysis shows a Total row', dt.includes('Total'));
   check('Daily analysis: no literal \\u sequences', !/\\u[0-9a-fA-F]{4}/.test(dt));
   check('Daily analysis lists show at most 10 rows until "Show all"', document.querySelectorAll('tbody')[1].querySelectorAll('tr').length <= 10);
   { const sa = Array.from(document.querySelectorAll('button')).find((b) => b.textContent.trim().startsWith('Show all ')); if (sa) { click(sa); await sleep(100); } check('Daily analysis: Show all expands the list', !sa || document.querySelectorAll('tbody')[1].querySelectorAll('tr').length > 10); }
@@ -811,9 +809,9 @@ if (AUTH_ON) {
   click(btn('Droppers · ' + (txt().match(/Droppers · ([\d,]+)/) || [])[1])); await sleep(100);
   check('Daily analysis tab switch works without errors', errors.length === 0, errors.slice(0, 2).join(' | '));
   click(btn('Back')); await sleep(200);
-  check('Back from Daily analysis returns to the VP view', /Activity analysis/.test(txt()));
+  check('Back from Daily analysis returns to the Heads view', /Activity analysis/.test(txt()));
   // every level has the button and opens
-  click(btn('Heads')); await sleep(200); click(btn('Daily analysis')); await waitFor(() => /What stands out/.test(txt()), 8000);
+  click(btn('Daily analysis')); await waitFor(() => /What stands out/.test(txt()), 8000);
   check('Heads: Daily analysis opens for the selected team', /Head · /.test(txt()) && /What stands out/.test(txt()));
   check('Heads Daily analysis stays as is: no company-wide cards', !/Other pickups|Box pickups|whole company/.test(txt()));
   click(btn('Back')); await sleep(200);
