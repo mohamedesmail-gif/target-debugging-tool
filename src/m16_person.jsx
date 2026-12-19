@@ -554,6 +554,18 @@ function PhCompare({ X }) {
 }
 
 // ============================================================================
+// Reports on a team leader's page (2026-12-19): the same three reports and "Build your own report", on the merchants of the page's filter
+// (the whole team, one AM or one sales rep), on the calendar month (the 25th rule is for the sales views only). Saved reports: per team leader.
+// ============================================================================
+function TeamReports({ ctx, team }) {
+  const P = useMemo(() => phPeriod("am"), []);
+  const { store, err } = usePhStore();
+  const M = useMemo(() => ctx.scope(team).rows.map((r) => ({ id: r.id, name: r.name || r.id })), [ctx, team]);
+  if (IS_HISTORY) return <div style={{ ...UI.tile, color: COLORS.textMuted }}>Reports use the daily data of the current month. Switch the month back to the current month to see them.</div>;
+  return <div data-testid="team-reports"><div style={{ fontSize: 12, color: COLORS.textMuted, marginBottom: 8 }}>{fmt(M.length)} merchants · {ctx.label(team)}</div><PhReports X={{ store, err, P, M }} who={"tl:" + ctx.entId} /></div>;
+}
+
+// ============================================================================
 // the page
 // ============================================================================
 const PH_SECTIONS = [["ph-live", "Live"], ["ph-stand", "Where we stand"], ["ph-reports", "Reports"], ["ph-compare", "Comparison"], ["ph-actions", "Actions"], ["ph-detail", "Merchant detail"]];
