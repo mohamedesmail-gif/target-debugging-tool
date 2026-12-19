@@ -476,7 +476,8 @@ function PhCompare({ X }) {
   const { store, P, M } = X;
   const days = phRange(0, PH_LAST).reverse();
   const weeks = phWeeksOf(P.prevFrom, P.prevTo).concat(phWeeksOf(P.from, P.to)).reverse();
-  const [c, setC] = useState({ level: "p", type: "mm", a: null, b: null, meas: "pk", dir: "all", all: false });
+  const [c, setC] = useState({ level: "p", type: "mm", a: null, b: null, meas: "pk", dir: "all", all: false, inc: PH_MEAS.map((m) => m[0]) });
+  const INC = PH_MEAS.filter((m) => c.inc.includes(m[0]));   // 2026-12-19: include or exclude measures
   const set = (o) => setC((x) => ({ ...x, all: false, ...o }));
   let A, B, aSel = null, bSel = null;
   const dayOpt = days.map((i) => <option key={i} value={i}>{phDay(i)}</option>);
@@ -505,18 +506,21 @@ function PhCompare({ X }) {
   else if (c.level === "p") {
     const SA = phSum(store, ids, A.days), SB = phSum(store, ids, B.days);
     head = ["Measure", A.label, B.label, "Change", "Change %"];
-    rows = PH_MEAS.map((m) => { const a = m[2](SA), b = m[2](SB); return [m[1], phRaw(m, a), phRaw(m, b), a == null || b == null ? "" : phRaw(m, a - b), a == null || !b ? "" : Math.round((a / b - 1) * 1000) / 10]; });
-    node = <PhTable head={head} testid="ph-cmp-table">{PH_MEAS.map((m) => { const a = m[2](SA), b = m[2](SB); return <tr key={m[0]}><th scope="row" style={{ ...phTdL, fontWeight: 600 }}>{m[1]}</th><td style={PH_TD}>{phFmt(m, a)}</td><td style={{ ...PH_TD, color: COLORS.textMuted }}>{phFmt(m, b)}</td><td style={{ ...PH_TD, fontWeight: 600, color: phTone(m, a, b) }}>{phDelta(m, a, b)}</td><td style={{ ...PH_TD, color: phTone(m, a, b) }}>{m[3] === "%" ? "—" : phDeltaPct(a, b)}</td></tr>; })}</PhTable>;
+    rows = INC.map((m) => { const a = m[2](SA), b = m[2](SB); return [m[1], phRaw(m, a), phRaw(m, b), a == null || b == null ? "" : phRaw(m, a - b), a == null || !b ? "" : Math.round((a / b - 1) * 1000) / 10]; });
+    node = !INC.length ? <div style={{ color: COLORS.textMuted }}>Include at least one measure.</div> : <PhTable head={head} testid="ph-cmp-table">{INC.map((m) => { const a = m[2](SA), b = m[2](SB); return <tr key={m[0]}><th scope="row" style={{ ...phTdL, fontWeight: 600 }}>{m[1]}</th><td style={PH_TD}>{phFmt(m, a)}</td><td style={{ ...PH_TD, color: COLORS.textMuted }}>{phFmt(m, b)}</td><td style={{ ...PH_TD, fontWeight: 600, color: phTone(m, a, b) }}>{phDelta(m, a, b)}</td><td style={{ ...PH_TD, color: phTone(m, a, b) }}>{m[3] === "%" ? "—" : phDeltaPct(a, b)}</td></tr>; })}</PhTable>;
   } else {
-    const m = phM(c.meas);
-    const L = M.map((x) => { const a = m[2](phSum(store, [x.id], A.days)), b = m[2](phSum(store, [x.id], B.days)); return { x, a, b, d: a == null || b == null ? null : a - b }; })
-      .filter((r) => (r.a || 0) !== 0 || (r.b || 0) !== 0).filter((r) => c.dir === "all" || (r.d != null && (c.dir === "up" ? r.d > 0 : r.d < 0)))
+    const m = phM(INC.some((x) => x[0] === c.meas) ? c.meas : (INC[0] || PH_MEAS[0])[0]);   // the measure the rows are sorted and filtered by
+    const L = M.map((x) => { const SA = phSum(store, [x.id], A.days), SB = phSum(store, [x.id], B.days); const a = m[2](SA), b = m[2](SB);
+        return { x, SA, SB, a, b, d: a == null || b == null ? null : a - b }; })
+      .filter((r) => PH_KEYS.some((k) => r.SA[k] || r.SB[k])).filter((r) => c.dir === "all" || (r.d != null && (c.dir === "up" ? r.d > 0 : r.d < 0)))
       .sort((u, v) => (c.dir === "down" ? (u.d || 0) - (v.d || 0) : (v.d || 0) - (u.d || 0)));
     const shown = c.all ? L : L.slice(0, PH_LIMIT);
-    head = ["Merchant", "Business ID", A.label, B.label, "Change", "Change %"];
-    rows = L.map((r) => [r.x.name, r.x.id, phRaw(m, r.a), phRaw(m, r.b), r.d == null ? "" : phRaw(m, r.d), r.a == null || !r.b ? "" : Math.round((r.a / r.b - 1) * 1000) / 10]);
-    node = <><div style={{ fontSize: 12, color: COLORS.textMuted, marginBottom: 6 }}>{fmt(L.length)} merchants · {m[1]} · {c.dir === "up" ? "biggest increase first" : c.dir === "down" ? "biggest decrease first" : "all, biggest increase first"}</div>
-      <PhTable head={head} testid="ph-cmp-merchants" minWidth={640}>{shown.map((r) => <tr key={r.x.id}><th scope="row" style={{ ...phTdL, whiteSpace: "normal", minWidth: 150, fontWeight: 600 }}>{r.x.name}</th><td style={{ ...PH_TD, color: COLORS.textMuted }}>{r.x.id}</td><td style={PH_TD}>{phFmt(m, r.a)}</td><td style={{ ...PH_TD, color: COLORS.textMuted }}>{phFmt(m, r.b)}</td><td style={{ ...PH_TD, fontWeight: 600, color: phTone(m, r.a, r.b) }}>{phDelta(m, r.a, r.b)}</td><td style={{ ...PH_TD, color: phTone(m, r.a, r.b) }}>{m[3] === "%" ? "—" : phDeltaPct(r.a, r.b)}</td></tr>)}</PhTable>
+    head = ["Merchant", "Business ID"].concat(...INC.map((q) => [q[1] + " · " + A.label, q[1] + " · " + B.label, q[1] + " · change"]));
+    rows = L.map((r) => [r.x.name, r.x.id].concat(...INC.map((q) => { const a = q[2](r.SA), b = q[2](r.SB); return [phRaw(q, a), phRaw(q, b), a == null || b == null ? "" : phRaw(q, a - b)]; })));
+    const sh = ["Merchant"].concat(...INC.map((q) => [q[1] + " · A", "B", "Change"]));
+    node = !INC.length ? <div style={{ color: COLORS.textMuted }}>Include at least one measure.</div> : <><div style={{ fontSize: 12, color: COLORS.textMuted, marginBottom: 6 }}>{fmt(L.length)} merchants · A = {A.label}, B = {B.label} · sorted by the change in {m[1]}{c.dir === "up" ? ", increases only" : c.dir === "down" ? ", decreases only (biggest first)" : ""}{INC.length > 2 ? " · scroll sideways for more measures" : ""}</div>
+      <PhTable head={sh} testid="ph-cmp-merchants" minWidth={200 + INC.length * 270}>{shown.map((r) => <tr key={r.x.id}><th scope="row" style={{ ...phTdL, whiteSpace: "normal", minWidth: 150, fontWeight: 600 }}>{r.x.name}</th>
+        {INC.map((q) => { const a = q[2](r.SA), b = q[2](r.SB); return <React.Fragment key={q[0]}><td style={{ ...PH_TD, borderLeft: "1px solid " + COLORS.panelBorder }}>{phFmt(q, a)}</td><td style={{ ...PH_TD, color: COLORS.textMuted }}>{phFmt(q, b)}</td><td style={{ ...PH_TD, fontWeight: 600, color: phTone(q, a, b) }}>{phDelta(q, a, b)}</td></React.Fragment>; })}</tr>)}</PhTable>
       <PhMore n={L.length} shown={shown.length} onMore={() => setC((x) => ({ ...x, all: true }))} /></>;
   }
   const seg = (name, key, opts) => (
@@ -534,10 +538,14 @@ function PhCompare({ X }) {
         {c.type === "mm" && <span style={{ fontSize: 12.5, fontWeight: 600 }}>{A.label}</span>}
         <span style={{ fontSize: 12.5, color: COLORS.textMuted }}>vs</span>
         {bSel ? <PhField label={c.type === "mm" ? "" : "B"}>{bSel}</PhField> : <span style={{ fontSize: 12.5, fontWeight: 600 }}>{B.label}</span>}
-        {c.level === "m" && <PhField label="Measure"><select aria-label="Measure" value={c.meas} onChange={(e) => set({ meas: e.target.value })} style={phSel}>{PH_MEAS.map((m) => <option key={m[0]} value={m[0]}>{m[1]}</option>)}</select></PhField>}
+        {c.level === "m" && <PhField label="Sort by"><select aria-label="Sort by" value={c.meas} onChange={(e) => set({ meas: e.target.value })} style={phSel}>{INC.map((m) => <option key={m[0]} value={m[0]}>{m[1]}</option>)}</select></PhField>}
         {c.level === "m" && seg("Show", "dir", [["all", "All"], ["up", "Increases"], ["down", "Decreases"]])}
         <span style={{ flex: 1 }} />
         {store && head.length > 0 && <button data-testid="ph-cmp-xlsx" onClick={() => downloadXlsx("Comparison - " + A.label + " vs " + B.label + ".xlsx", head, rows, "Comparison")} style={UI.btnSmall}>Download Excel</button>}
+      </div>
+      <div role="group" aria-label="Measures" style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
+        <span style={{ ...UI.label, marginRight: 2 }}>Include</span>
+        {PH_MEAS.map(([k, l]) => <PhPill key={k} testid={"ph-cmp-inc-" + k} on={c.inc.includes(k)} onClick={() => setC((x) => ({ ...x, all: false, inc: x.inc.includes(k) ? x.inc.filter((y) => y !== k) : PH_MEAS.map((m) => m[0]).filter((y) => y === k || x.inc.includes(y)) }))}>{l}</PhPill>)}
       </div>
       {node}
       <div style={{ fontSize: 11.5, color: COLORS.textMuted }}>{PH_MEAS_INFO}</div>

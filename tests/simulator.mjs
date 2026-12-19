@@ -15,6 +15,7 @@ const React = (await import('react')).default; const { createRoot } = await impo
 const TT = (await import('../dist/bundle.mjs')).default;
 const PAYLOAD = JSON.parse(fs.readFileSync(new URL('../dist/payload.json', import.meta.url), 'utf8'));
 const store = JSON.parse(zlib.gunzipSync(Buffer.from(FULL, 'base64')).toString());
+const ENG_ = new Function(fs.readFileSync(new URL('../src/pricing_engine.js', import.meta.url), 'utf8') + '; return PRC_ENG;')();
 const root = createRoot(document.getElementById('root'));
 const errors = [];
 window.addEventListener('error', (e) => errors.push(e.error ? e.error.stack : e.message));
@@ -27,6 +28,9 @@ const txt = () => document.body.textContent;
 // 2026-12-13: the open tab only (every tab stays mounted, the others are hidden)
 const visTxt = () => { const c = document.body.cloneNode(true); c.querySelectorAll('[hidden]').forEach((e) => e.remove()); return c.textContent; };
 const visTid = (t) => Array.from(document.querySelectorAll('[data-testid="' + t + '"]')).find((e) => !e.closest('[hidden]'));
+const setSelect = (el, v) => { Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value').set.call(el, v); el.dispatchEvent(new window.Event('change', { bubbles: true })); };
+// 2026-12-19: only plans ending in Dynamic or V2 can be simulated; the plan fields are select lists
+const SIMPLANS = () => Object.keys(store.pricing.plans).filter((p) => /(dynamic|v2)\s*$/i.test(p)).sort();
 const setInput = (el, v) => { Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(el, v); el.dispatchEvent(new window.Event('input', { bubbles: true })); };
 async function waitFor(fn, ms = 20000) { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (fn()) return true; await sleep(100); } return false; }
 let pass = 0, fail = 0;
@@ -50,8 +54,11 @@ async function as(viewerKey) { root.render(React.createElement(TT, { key: ++key,
 async function openSim() { await waitFor(() => byTid("sim-btn"), 8000); if (!byTid("sim-btn")) { console.log("NO BUTTON", errors.slice(0,3), txt().slice(0,300)); process.exit(2); } click(byTid('sim-btn')); await waitFor(() => txt().includes('Existing merchants simulation')); await waitFor(() => byTid('sim-search'), 60000); }
 async function search(q) { const el = byTid('sim-search'); el.dispatchEvent(new window.Event('focusin', { bubbles: true })); setInput(el, q); await sleep(250); }
 async function pickFirst() { const b = Array.from(document.querySelectorAll('button')).find((x) => /Not assigned|\(AM\)|\(sales\)/.test(x.textContent) && x.textContent.length < 160); if (b) click(b); await sleep(200); }
-async function pickPlan() { const p = Object.keys(store.pricing.plans).sort()[3]; setInput(byTid('sim-plan'), p); await sleep(400); }
+async function pickPlan() { const p = SIMPLANS()[3]; setSelect(byTid('sim-plan'), p); await sleep(400); }
 
+// ===== engine: middle mile from data_dev.gm_MM_GOVERNORATE_MONTHLY of the selected month (2026-12-19)
+{ const Ce = ENG_.costSettings(store, 'month', '2026-10'), C9 = ENG_.costSettings(store, 'month', '2026-09');
+  if (store.month_cost && store.month_cost['2026-10'] && store.month_cost['2026-10'].mm) check('middle mile per leg follows the selected month: Cairo ' + Ce.mm.Cairo.toFixed(4) + ' (Oct) / ' + C9.mm.Cairo.toFixed(4) + ' (Sep)', Math.abs(Ce.mm.Cairo - 0.5422) < 1e-3 && Math.abs(C9.mm.Cairo - 0.4641) < 1e-3 && Ce.mmMonth === '2026-10'); }
 // ===== VP
 await as('vp'); await openSim();
 check('VP: simulator opens with all four tabs', ['Existing merchants simulation', 'New merchant', 'Cost assumptions', "How it's calculated"].every((t) => !!btn(t)));
@@ -68,7 +75,8 @@ await waitFor(() => !!byTid('gm2-verdict'), 8000);
 // 2026-12-13: nobody sees P&L, cost or GM2 lines; the VP and heads get the verdict of GM2 after compensation against the GM2 range
 check('VP: summary has revenue and ASP, the revenue breakdown, ASP bridge, EGP per order, price plan, customer colour', ['Total revenue (EGP per month)', 'Total ASP (EGP per order)', 'Revenue breakdown', 'ASP bridge', 'EGP per order', 'Price plan', 'Customer colour', 'New price plan', 'Merchant data'].every((t) => txt().includes(t)), 'text has ' + txt().length);
 check('VP: no P&L, no cost line and no GM2 number', !visTxt().includes('Profit and loss') && !visTxt().includes('Total cost') && !visTxt().includes('Cost before compensation') && !/GM2[^.)]{0,30}\d+\.\d%/.test(visTxt()) && !visTxt().includes('GM2 %') && !visTxt().includes('GM2 per order'), ['Profit and loss', 'Total cost', 'Cost before compensation', 'GM2 %', 'GM2 per order'].filter((t) => visTxt().includes(t)).join(' | '));
-check('VP: the GM2 check gives a verdict on GM2 after compensation for the orders range, without numbers', /(Above|In line with|Slightly below|Below) the expected GM2 after compensation for merchants doing [\s\S]*accounts? in this range in September 2026/.test(byTid('gm2-verdict').textContent) && !/\d+\.\d%/.test(byTid('gm2-verdict').textContent), byTid('gm2-verdict').textContent);
+{ const v = byTid('gm2-verdict'), t = v.textContent.trim(), tol = v.getAttribute('data-tol');   // 2026-12-19: the box only says whether approval is needed
+  check('VP: the GM2 check says only whether the change needs management approval (green: no; yellow or red: yes)', (tol === 'g' ? t === "Change doesn't need management approval" : t === 'Change needs management approval') && !/\d/.test(t), tol + ' | ' + t); }
 // the revenue breakdown: every revenue line, and the lines add up (read from the page, per column)
 { const pnl = () => byTid('sim-pnl') && byTid('sim-pnl').closest('div').parentElement;
   const showAll = Array.from(pnl().querySelectorAll('button')).find((b) => b.textContent === 'Show every line'); click(showAll); await sleep(150);
@@ -134,11 +142,14 @@ click(btn('Cost assumptions')); await sleep(200);
   check('VP: Cost assumptions lists the months with their own cost', !store.month_cost || (!!byTid('sim-month-cost') && Object.keys(store.month_cost).every((m) => byTid('sim-month-cost').textContent.includes(m)))); }
 check('VP: Cost assumptions tab shows', txt().includes('Middle mile cost per leg') && txt().includes('GM2 range'));
 click(btn('New merchant')); await sleep(200);
-setInput(byTid('sim-new-plan'), Object.keys(store.pricing.plans).sort()[3]); await sleep(300);
+setSelect(byTid('sim-new-plan'), SIMPLANS()[3]); await sleep(300);
 check('VP: New merchant shows revenue and ASP and the GM2 check, no GM2 number and no P&L', visTxt().includes('Total revenue (EGP per month)') && !!visTid('gm2-verdict') && !visTxt().includes('GM2 %') && !visTxt().includes('Profit and loss'), ['GM2 %', 'Profit and loss'].filter((t) => visTxt().includes(t)).join(' | ') || 'no verdict');
 check('VP: New merchant shows the peer reference without GM2 columns', visTxt().includes('Peer reference (merchants with similar volume)') && !visTxt().includes("Peers' GM2 %"));
 check('VP: New merchant shows Selected peer KPIs and the size mix', txt().includes('Selected peer KPIs') && txt().includes('Variance vs peers') && txt().includes('Size mix (%)'));
-{ const link = byTid('sim-peer-plan'); const pl = link && link.textContent; click(link); await sleep(300); check('VP: clicking a plan in the peer reference uses it', !!pl && byTid('sim-new-plan').value === pl, pl); }
+{ const opts = Array.from(byTid('sim-new-plan').options).map((o) => o.value).filter(Boolean), allP = Object.keys(store.pricing.plans);
+  check('VP: the plan list holds only plans ending in Dynamic or V2 (' + opts.length + ' of ' + allP.length + ' plans)', opts.length > 0 && opts.every((p) => /(dynamic|v2)\s*$/i.test(p)) && opts.length === SIMPLANS().length, opts.slice(0, 4).join(', '));
+  const link = byTid('sim-peer-plan'); if (link) { const pl = link.textContent; click(link); await sleep(300); check('VP: clicking a plan in the peer reference uses it', byTid('sim-new-plan').value === pl, pl); }
+  else check('VP: peer plans that cannot be simulated are not clickable', Array.from(document.querySelectorAll('[data-testid="sim-peer-plan"]')).every((b) => /(dynamic|v2)\s*$/i.test(b.textContent))); }
 { const sel = byTid('sim-new-ind'); const tag = store.ind.tags[0]; Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value').set.call(sel, tag); sel.dispatchEvent(new window.Event('change', { bubbles: true })); await sleep(300);
   check('VP: picking the merchant\'s industry filters the Selected peer KPIs', byTid('sim-peer-ind').textContent.includes(tag) && txt().includes('Industry ' + tag), tag); }
 { const gmTxt = () => visTid('gm2-verdict') && visTid('gm2-verdict').getAttribute('data-gap'); const g0 = gmTxt();   // 2026-12-13: the gap behind the verdict (not shown)
@@ -158,7 +169,7 @@ click(byTid('sim-btn')); await waitFor(() => byTid('sim-search'), 60000);
 check('VP via team leaders view: no Cost assumptions tab', !btn('Cost assumptions'));
 await search(tlMine); await pickFirst(); await waitFor(() => txt().includes('Merchant data'), 8000); await pickPlan(); await waitFor(() => txt().includes('ASP (EGP per order)'), 8000);
 check('VP via team leaders view: no GM2, no Direct cost, no Profit and loss', !txt().includes('GM2') && !txt().includes('Direct cost') && !txt().includes('Profit and loss') && !txt().includes('Total direct cost'));
-click(btn('New merchant')); await sleep(200); setInput(byTid('sim-new-plan'), Object.keys(store.pricing.plans).sort()[3]); await sleep(300);
+click(btn('New merchant')); await sleep(200); setSelect(byTid('sim-new-plan'), SIMPLANS()[3]); await sleep(300);
 check('VP via team leaders view: New merchant has no margin either', !txt().includes('GM2') && !txt().includes('Profit and loss'));
 // ===== Head
 await as('h:' + HEAD.id); await openSim();
@@ -169,7 +180,7 @@ await search(mine); check('Head: finds a merchant of his own team', !!Array.from
 await search(unassigned); check('Head: finds a merchant nobody owns', !!Array.from(document.querySelectorAll('button')).find((x) => x.textContent.includes('Not assigned')));
 await pickFirst(); await waitFor(() => txt().includes('Merchant data'), 8000); await pickPlan(); await waitFor(() => txt().includes('GM2'), 8000);
 check('Head: sees the GM2 check, no GM2 number, no cost and no P&L', !!visTid('gm2-verdict') && !visTxt().includes('GM2 %') && !visTxt().includes('Profit and loss') && !visTxt().includes('Total cost'));
-click(btn('New merchant')); await sleep(200); setInput(byTid('sim-new-plan'), Object.keys(store.pricing.plans).sort()[3]); await sleep(300);
+click(btn('New merchant')); await sleep(200); setSelect(byTid('sim-new-plan'), SIMPLANS()[3]); await sleep(300);
 check('Head: New merchant shows the GM2 check and no P&L', !!visTid('gm2-verdict') && !visTxt().includes('Profit and loss'));
 
 // ===== Team leader
@@ -179,7 +190,7 @@ await search(tlOther); check("TL: cannot find a merchant outside his team", txt(
 await search(unassigned); check('TL: cannot find an unassigned merchant', txt().includes('No merchant found'));
 await search(tlMine); await pickFirst(); await waitFor(() => txt().includes('Merchant data'), 8000); await pickPlan(); await waitFor(() => txt().includes('ASP (EGP per order)'), 8000);
 check('TL: sees revenue and ASP and the revenue breakdown, no GM2, no cost, no P&L', txt().includes('Total revenue (EGP per month)') && txt().includes('ASP bridge') && txt().includes('Revenue breakdown') && !txt().includes('GM2') && !txt().includes('Profit and loss') && !txt().includes('Total cost') && !txt().includes('First mile'));
-click(btn('New merchant')); await sleep(200); setInput(byTid('sim-new-plan'), Object.keys(store.pricing.plans).sort()[3]); await sleep(300);
+click(btn('New merchant')); await sleep(200); setSelect(byTid('sim-new-plan'), SIMPLANS()[3]); await sleep(300);
 check('TL: New merchant has no margin or P&L', txt().includes('Total revenue (EGP per month)') && !txt().includes('GM2') && !txt().includes('Profit and loss') && !txt().includes('Total cost') && !txt().includes('Cost before compensation'));
 check('TL: peer reference and peer KPIs without GM2 columns or recommendations', txt().includes('Peer reference (merchants with similar volume)') && txt().includes('Selected peer KPIs') && !txt().includes("Peers' GM2") && !txt().includes('Recommended plan'));
 check('TL: no compensation setting (cost only)', (click(btn('Existing merchants simulation')), true) && !txt().includes('Compensation per order'));

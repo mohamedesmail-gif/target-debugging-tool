@@ -6,12 +6,12 @@ Inputs : data/roster_rows.json  rows [business_id, name, account_manager, segmen
 Usage  : python scripts/build_tracker_data.py --as-of 2026-10-15 --elapsed 13 --full 26 [--month "October 2026"]
 Fields per merchant: monthly{jan..last month} = ecomm + fulfillment pickups, mtd = parcels picked this month, mtdAvgDaily = mtd / working days elapsed,
 prevFull = previous month ecomm + fulfillment, prevPicked / prev2Picked = parcels picked last month / the month before,
-reactivated (25th-to-25th months, like new merchants) = not new, no pickup from the 25th of two months ago to the 24th of last month,
-pickups since the 25th of last month, and active before that (first pickup before it, or pickups in an earlier month);
-its numbers count from the 25th of last month like a new merchant's. scope 'sales' rows (sales reps' merchants in no AM portfolio) go to salesExtra,
+reactivated (calendar months, from 2026-12-19) = not new, no pickup last month, pickups this month, and active before that
+(first pickup before last month, or pickups in an earlier month). Before 2026-12-19 these views used 25th-to-25th months; that rule
+is now for the sales views only (their own pulls). scope 'sales' rows (sales reps' merchants in no AM portfolio) go to salesExtra,
 an empty segment takes the AM's team segment, newThisMonth / newPrevMonth from the joining date (= first pickup date), daysSinceJoin at the as-of date.
-A NEW merchant (first pickup from the 25th of last month) is measured from the 25th: mtd = pickups from the 25th of last month to the as-of day,
-mtdAvgDaily = mtd / working days from the 25th (mtdMonth = this month only, preNew = the 25th .. end of last month). These numbers count in every total.
+A NEW merchant = first pickup this calendar month. Every merchant is measured from the 1st: mtd = pickups this month so far,
+mtdAvgDaily = mtd / working days elapsed (2026-12-19).
 VP-only merchants (roster scope 'vp': Box, no segment, other segments, active this month) go to vpExtra {group: merchants}, not to an AM.
 """
 import argparse, datetime, json, os, pathlib, sys
@@ -85,23 +85,24 @@ def build(asof, elapsed, full, month, rows):
         monthly = {k: packs[i][0] + packs[i][1] for i, k in enumerate(months)}
         mtd = packs[-1][3]; jdd = datetime.date.fromisoformat(jd) if jd else None
         prevP = packs[-2][3] if len(packs) > 1 else 0; prev2P = packs[-3][3] if len(packs) > 2 else 0
-        is_new = bool(jdd and nw0 <= jdd < nw1)
+        # 2026-12-19: the 25th-to-24th window is for the sales views only (their numbers come from the sales pulls, not from here).
+        # AM, team leader, head and VP views count the calendar month: NEW = first pickup this month (1st to the as-of day),
+        # REACTIVATION = no pickup last calendar month, pickups this month, active before. Their numbers count from the 1st.
+        is_new = bool(jdd and cur0 <= jdd <= asof_d)
         # 25th-to-25th months: "this month" = the 25th of last month .. today, "last month" = the 25th of two months ago .. the 24th of last month
         dpk = [int(d.split(',')[3]) for d in dp.split(';')]               # daily pickups from the 1st of last month
         win_now = sum(dpk[nwi:])                                         # pickups since the 25th of last month
         prev_win_in_pack = sum(dpk[:nwi])                                # pickups from the 1st to the 24th of last month (rest of the previous window: prev_window_active.json)
         # REACTIVATION: not new, active before the previous window (first pickup before it, or pickups in January .. two months ago - the
         # previous-window days are excluded by the two checks below), no pickups in the previous window, pickups since the 25th of last month
-        is_react = bool(not is_new and win_now > 0 and prev_win_in_pack == 0 and bid not in PREV_WIN_ACTIVE
-                        and ((jdd and jdd < pw0) or any(p[3] > 0 for p in packs[:-2])))
+        is_react = bool(not is_new and mtd > 0 and prevP == 0 and ((jdd and jdd < prev0) or any(p[3] > 0 for p in packs[:-2])))
         # a NEW or REACTIVATED merchant is measured from the start of its window (the 25th of last month), not from the 1st: add its pickups of the 25th .. end of last month
-        pre = sum(dpk[nwi:prev_len]) if (is_new or is_react) else 0
-        wd = elapsed + (wd_pre if (is_new or is_react) else 0)           # working days measured: this month so far (+ the 25th .. end of last month)
-        m = dict(id=bid, name=name, seg=seg, jd=jd, newThisMonth=is_new, newPrevMonth=bool(jdd and pw0 <= jdd < nw0),
+        pre, wd = 0, elapsed                                             # calendar month: no days of last month are added (2026-12-19)
+        m = dict(id=bid, name=name, seg=seg, jd=jd, newThisMonth=is_new, newPrevMonth=bool(jdd and prev0 <= jdd < cur0),
                  daysSinceJoin=(asof_d - jdd).days if jdd else None, monthly=monthly, mtd=mtd + pre, mtdAvgDaily=round((mtd + pre) / wd, 1),
                  prevFull=monthly[months[-1]] if months else 0, prevPicked=prevP, prev2Picked=prev2P,
                  reactivated=is_react, lastActivity=la)
-        if is_new or is_react: m.update(mtdMonth=mtd, preNew=pre, wdMeasured=wd)   # this month only / the 25th .. end of last month / working days in the average
+        if is_new or is_react: m.update(mtdMonth=mtd, preNew=0, wdMeasured=wd)     # kept for the screens that show them: this month only, nothing before the 1st
         if scope == 'vp' and bid in SALES_OF: scope = 'sales'           # a sales rep's merchant outside the AM portfolios stays with its sales rep
         if scope == 'vp':
             m['seg'] = VP_GROUP(seg); m['am'] = am or ''
@@ -120,7 +121,8 @@ def build(asof, elapsed, full, month, rows):
         for m in ms:
             if not m['seg']: m['seg'] = SEG_OF_TEAM[a['team']]      # the pull has no segment for a few merchants: use the segment of the AM's team
         ams[a['name']] = dict(target=a['t']['pickups'], team=a['team'], base=len(ms), merchants=ms)
-    return dict(newFrom=str(nw0), newTo=str(nw1 - datetime.timedelta(days=1)), sales=dict(sales_month_info(asof_d, datetime.date.fromisoformat(os.environ['SALES_ASOF']) if os.environ.get('SALES_ASOF') else None), targetsMonth=SALES_TARGETS_MONTH if any((x['t'] or {}).get('newPickups') is not None for x in ORG_SALES) else None), month=month, monthKeys=months, wdFull=full, wdElapsed=elapsed, asOf=asof, ptdDays=n, wdPtd=wd_ptd, ams=ams,
+    return dict(newFrom=str(cur0), newTo=str(asof_d),   # 2026-12-19: calendar month (the sales month has its own window in 'sales')
+                 sales=dict(sales_month_info(asof_d, datetime.date.fromisoformat(os.environ['SALES_ASOF']) if os.environ.get('SALES_ASOF') else None), targetsMonth=SALES_TARGETS_MONTH if any((x['t'] or {}).get('newPickups') is not None for x in ORG_SALES) else None), month=month, monthKeys=months, wdFull=full, wdElapsed=elapsed, asOf=asof, ptdDays=n, wdPtd=wd_ptd, ams=ams,
                 vpExtra={g: dict(merchants=ms) for g, ms in sorted(extra.items())}, salesExtra=dict(merchants=sales_extra))
 
 if __name__ == '__main__':

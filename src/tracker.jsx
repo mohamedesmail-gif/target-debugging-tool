@@ -6,7 +6,7 @@ const DATA = __DATA__; // injected by scripts/assemble.py from data/new_data_oct
 // A payload built before this rule has no window dates, so the text falls back to "this month".
 const NEW_DM = (iso) => parseInt(iso.slice(8), 10) + " " + ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][parseInt(iso.slice(5, 7), 10) - 1];
 const NEW_PHRASE = DATA.newFrom ? "first pickup " + NEW_DM(DATA.newFrom) + " – " + NEW_DM(DATA.newTo) : "first pickup this month";
-const NEW_RULE = "first pickup from the 25th of last month up to the 25th of this month";
+const NEW_RULE = "first pickup this calendar month";   // 2026-12-19: calendar month in the AM, team leader, head and VP views; the 25th rule is for the sales views only
 // Sales month M (every sales view, rule from 1 Dec 2026): new merchants and reactivations with a first pickup / return from the 25th of M-1
 // to the 24th of M (SALES_M.newFrom .. newTo); their numbers count from the 25th of M-1 to the last day of M (SALES_M.start .. end).
 // The current sales month is the one whose 25th-to-24th window holds the as-of day: from the 25th on it is the next month.
@@ -624,7 +624,7 @@ function MerchantDrilldown({ merchant, weight, onOpenProfile }) {
         </div>
       ) : insight.newThisMonth ? (
         <div>
-          <strong style={{ color: COLORS.purple }}>New merchant</strong> (first pickup {merchant.jd || "\u2014"}). Measured from the 25th of last month: {fmt(merchant.mtd)} pickups{merchant.preNew ? ` (${fmt(merchant.preNew)} of them before the 1st)` : ""}, {fmt(merchant.mtdAvgDaily, 1)} per working day over {merchant.wdMeasured || DATA.wdElapsed} working days. No earlier history to compare yet.
+          <strong style={{ color: COLORS.purple }}>New merchant</strong> (first pickup {merchant.jd || "\u2014"}). This month: {fmt(merchant.mtd)} pickups{merchant.preNew ? ` (${fmt(merchant.preNew)} of them before the 1st)` : ""}, {fmt(merchant.mtdAvgDaily, 1)} per working day over {merchant.wdMeasured || DATA.wdElapsed} working days. No earlier history to compare yet.
         </div>
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>

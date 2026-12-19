@@ -253,8 +253,8 @@ const ACT_GROUPS = [
   ["Stable", "Stable", COLORS.blue, "Merchants whose GR % is between -15% and +15%."],
   ["Churned", "Churned", COLORS.slate, "Merchants that picked up before, with no pickups yet this month. Provisional until month end."],
   ["Not activated yet", "Not activated yet", COLORS.amber, "Merchants that never had a parcel picked up: no first pickup date and no pickups this year or this month. Until 6 Dec 2026 they were counted as churned."],
-  ["New", "New", COLORS.purple, "Merchants with a first pickup from the 25th of last month up to the 25th of this month. Their pickups, revenue and averages count from the 25th of last month (not from the 1st), and these numbers are part of every total."],
-  ["Reactivation", "Reactivations", COLORS.chart, "Merchants active before, with no pickup in the previous 25th-to-25th month (the 25th of two months ago to the 24th of last month) and pickups again since the 25th of last month; their numbers count from the 25th of last month. Their pickups, revenue and every other number count in the portfolio totals."],
+  ["New", "New", COLORS.purple, "Merchants with a first pickup this calendar month. Their pickups, revenue and averages count from the 1st, and these numbers are part of every total."],
+  ["Reactivation", "Reactivations", COLORS.chart, "Merchants active before, with no pickup last calendar month and pickups again this month; their numbers count from the 1st. Their pickups, revenue and every other number count in the portfolio totals."],
 ];
 function ActCard({ label, info, value, sub, accent, active, onClick, count }) {
   return (
@@ -362,10 +362,10 @@ function ActivityAnalysis({ rows, sc, groupBy }) {
     <LeadSection title="Activity analysis" info="Month to date. Every merchant is compared with the same days of last month. Click a card to see the merchants behind it.">
       <div className="tt-kpis" style={grid}>
         <ActCard label="Total portfolio" info="Merchants assigned to the AMs in this scope (account manager from public.businesses). The VP also sees Box and no-segment merchants that picked up this month." value={fmt(rows.length)} sub="merchants" active={open === "portfolio"} onClick={() => toggle("portfolio")} />
-        <ActCard label="Total pickups" info="Pickups of the portfolio this month so far (every merchant of the scope, reactivations included; for the VP also Box and no-segment merchants). A new merchant counts from the 25th of last month." value={fmt(stats.mtd)} sub={lsgn(net, 0) + " vs the same days of last month"} active={open === "pickups"} onClick={() => toggle("pickups")} />
+        <ActCard label="Total pickups" info="Pickups of the portfolio this month so far (every merchant of the scope, reactivations included; for the VP also Box and no-segment merchants). Every merchant counts from the 1st." value={fmt(stats.mtd)} sub={lsgn(net, 0) + " vs the same days of last month"} active={open === "pickups"} onClick={() => toggle("pickups")} />
         <ActCard label="Active merchants" info="Merchants with at least one pickup this month so far." value={fmt(stats.active.length)} sub={pct(stats.active.length)} active={open === "active"} onClick={() => toggle("active")} />
         <ActCard label="Net change" info="Pickups so far minus the pickups of the same days of last month, summed over the merchants." value={lsgn(net, 0)} accent={net >= 0 ? COLORS.teal : COLORS.coral} sub="pickups vs last month" active={open === "net"} onClick={() => toggle("net")} />
-        <ActCard label="New merchants" info={"Merchants with a " + NEW_RULE + ". Their pickups, revenue and averages count from the 25th of last month (not from the 1st), and these numbers are part of every total."} value={fmt(stats.newRows.length)} sub={NEW_PHRASE} active={open === "newm"} onClick={() => toggle("newm")} />
+        <ActCard label="New merchants" info={"Merchants with a " + NEW_RULE + ". Their pickups, revenue and averages count from the 1st, and these numbers are part of every total."} value={fmt(stats.newRows.length)} sub={NEW_PHRASE} active={open === "newm"} onClick={() => toggle("newm")} />
       </div>
       <div className="tt-kpis" style={{ ...grid, gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 150px), 1fr))" }}>   {/* the six groups on one row */}
         {ACT_GROUPS.map(([k, l, c, info]) => <ActCard key={k} label={l} info={info} value={fmt(stats.by[k].length)} accent={c} sub={pct(stats.by[k].length)} active={open === k} onClick={() => toggle(k)} />)}
@@ -489,7 +489,7 @@ function LeadShell({ nav, current, children }) {
       <div className="tt-wrap">
         <LevelBar nav={nav} current={current} />
         {children}
-        <div style={{ fontSize: 11.5, color: COLORS.textFaint, marginTop: 8, lineHeight: 1.5 }}>Data as of {ORG.asOf} · targets from the targets table of the month (public.commercial_monthly_targets). Pickups are this month so far (a new merchant from the 25th of last month); ASP and retention use {CUR_MTD}; fresh sales pickups (new merchants and reactivations) count from the 25th of last month. Team leader, head and VP lists also hold the merchants of their sales reps (new, last month's new, reactivations), also when they are in no AM portfolio. A team of sales reps only shows its fresh-sales numbers under Pickups and ASP. New merchants = merchants with a {NEW_RULE} and a sales owner.</div>
+        <div style={{ fontSize: 11.5, color: COLORS.textFaint, marginTop: 8, lineHeight: 1.5 }}>Data as of {ORG.asOf} · targets from the targets table of the month (public.commercial_monthly_targets). Pickups are this calendar month so far, from the 1st for every merchant; ASP and retention use {CUR_MTD}; fresh sales pickups (new merchants and reactivations) count from the 25th of last month. Team leader, head and VP lists also hold the merchants of their sales reps (new, last month's new, reactivations), also when they are in no AM portfolio. A team of sales reps only shows its fresh-sales numbers under Pickups and ASP. New merchants = merchants with a {NEW_RULE} and a sales owner.</div>
       </div>
     </div>
   );
@@ -584,7 +584,7 @@ function LeadershipScreen({ nav, mode }) {
           <LeadTabs items={vpItems} active={vpActive} onChange={setVpSub} label="Heads" />
           {vpActive === "totals" ? <LeadMain key="vp" kind="vp" ent={LEAD_VP_ENT} /> : vpActive.startsWith("vpg:") ? <VpGroupPanel key={vpActive} group={vpActive.slice(4)} /> : <HeadPanel key={vpActive} head={LEAD_HEAD_BY_TEAM[vpActive]} nav={nav} />}
         </div>
-      ) : <HeadPanel key={tab} head={head} nav={nav} />}
+      ) : <LeadHome key={tab} kind="head" ent={head} nav={nav} />}   {/* 2026-12-19: the head home, same page as the VP home (src/m15_vp.jsx); the team tabs stay */}
     </LeadShell>
   );
 }
@@ -594,7 +594,7 @@ function VpGroupPanel({ group }) {
   const ent = useMemo(() => ({ group }), [group]);
   return (
     <div>
-      <div style={{ fontSize: 12.5, color: COLORS.textMuted, marginBottom: 10 }}>{group}: merchants outside the five target segments with pickups this month (a new or reactivated merchant: since the 25th of last month). The targets table has no targets for this group, so it shows activity only.</div>
+      <div style={{ fontSize: 12.5, color: COLORS.textMuted, marginBottom: 10 }}>{group}: merchants outside the five target segments with pickups this month (from the 1st of the month). The targets table has no targets for this group, so it shows activity only.</div>
       <LeadMain kind="vpgroup" ent={ent} />
     </div>
   );
@@ -644,7 +644,7 @@ function TLScreen({ nav }) {
       <OrgCrumbs items={leadCrumbs(nav, t.headId, null, t.name)} />
       <OrgSelect value={t.id} onChange={(id) => nav.go("tl", id)} options={list.map((x) => ({ value: x.id, label: x.name }))} />
       <div style={{ color: COLORS.textMuted, fontSize: 13, margin: "6px 0 18px" }}>team leader · {LEAD_TAB_LABEL[t.team]}</div>
-      <TLPanel key={t.id} tl={t} nav={nav} />
+      <LeadHome key={t.id} kind="tl" ent={t} nav={nav} />   {/* 2026-12-19: the team leader home, same page as the VP home */}
     </LeadShell>
   );
 }

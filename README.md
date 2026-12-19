@@ -62,7 +62,15 @@ Every view starts with a Live block (parcels created and picked up today, from `
   - Comparison: any report measure, day vs day, day vs the same day last week, week vs week, month vs month; total or merchant level.
   - Rules and sources: `docs/METRICS.md`, "AMs and Sales home (2026-12-19)".
 - **Consignee scores** now carry the number of consignees per merchant, month and colour (`sql/pull_consignee_scores.sql`).
-- **Heads and team leaders**: a design proposal only (design canvas, page "Heads & team leaders"). Not built.
+- **Heads and team leaders views rebuilt** as the VP page (`src/m15_vp.jsx`, `LeadHome`): Live, 1 Where we stand, 2 Merchant activity, 3 Sales & AMs (team leader: My team), 4 New base, 5 Merchants to watch. The team tabs of the Heads view stay. The filter is the head's team leaders (plus "Directly under the head") or the team leader's AMs and sales reps, with a button to open that person's own view.
+- **Total portfolio and active merchants**: a card and two table columns in the VP, Heads and Team leaders views.
+- **Calendar months outside the sales views**: the 25th-to-24th rule now applies to the sales views only. In the AM, team leader, head and VP views a new merchant is one with a first pickup this calendar month, a reactivation has no pickup last calendar month, and every number counts from the 1st (`scripts/build_tracker_data.py`, `scripts/build_derived_data.py`). Past months in the month filter were built with the old rule.
+- **Drop-down lists** have one style everywhere (`src/theme.js`). The VP team filter scrolls sideways on one line again.
+- **Comparison** has an Include filter for the measures.
+- **Pricing simulator**:
+  - The plan lists show only plans whose name ends in "Dynamic" or "V2" (23 plans, added to the packs from `mart.v_pricing_rate_card` on 2026-12-19; no other plan changed).
+  - Middle mile = a merchant's legs × the rate of each governorate for the selected month, from `data_dev.gm_MM_GOVERNORATE_MONTHLY` (`sql/pull_pricing_mm_governorate.sql`). It is within 0.1% of the P&L table's middle mile line.
+  - The GM2 box now says only "Change doesn't need management approval" (green) or "Change needs management approval" (yellow or red).
 
 ## Latest changes (Dec 13)
 - **VP view rebuilt** (`src/m15_vp.jsx`) as one page in this order: Live (as before), 1 Where we stand, 2 Merchant activity, 3 Sales & AMs, 4 New base.

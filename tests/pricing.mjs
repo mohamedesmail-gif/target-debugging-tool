@@ -158,8 +158,9 @@ ok(ENG.tolOf(-0.005, C) === 'g' && ENG.tolOf(-0.02, C) === 'y' && ENG.tolOf(-0.0
         'October and September use their own cost (data_dev.gm_merchant_monthly), August the cost file');
       // 2026-12-13: every cost line from the merchant's own row: the actual cost equals cost_per_merchant in data_dev.gm_merchant_monthly
       const ac = ENG.actual(b, Cm), ac9 = ENG.actual(ENG.baseFor(store, id, '2026-09', 'id'), ENG.costSettings(store, 'month', '2026-09'));
-      ok(Math.abs(ac.cost.total - 1296932.35) < 1 && Math.abs(ac.cost.comp - 14690) < 1, 'Rabih Oct 2026 actual cost 1,296,932.35 and compensation 14,690 as in the P&L table, got ' + ac.cost.total.toFixed(2));
-      ok(Math.abs(ac9.cost.total - 1364686.33) < 1, 'Rabih Sep 2026 actual cost 1,364,686.33 as in the P&L table, got ' + ac9.cost.total.toFixed(2));
+      // 2026-12-19: middle mile = legs x the month's governorate rate (gm_MM_GOVERNORATE_MONTHLY) instead of the table's MM line (86,343 -> 86,155 in Oct)
+      ok(Math.abs(ac.cost.total - 1296744.34) < 1 && Math.abs(ac.cost.comp - 14690) < 1, 'Rabih Oct 2026 actual cost 1,296,744.34 (P&L table lines, middle mile from the governorate rates) and compensation 14,690, got ' + ac.cost.total.toFixed(2));
+      ok(Math.abs(ac9.cost.total - 1364483.97) < 1, 'Rabih Sep 2026 actual cost 1,364,483.97 (P&L table lines, middle mile from the governorate rates), got ' + ac9.cost.total.toFixed(2));
       ok(near(e1.gm2b - e1.cost.comp, e1.gm2) && near(e1.gm2b, e1.revenue - (e1.cost.total - e1.cost.comp)), 'GM2 before compensation - compensation = GM2');
     }
     console.log('  Rabih Oct 2026: ATO %s, zone %s / %s, extra COD %s / %s, COD fee %s', e1.ato, e6.zone, e1.zone, e6.xcod, e1.xcod, am.codfee);

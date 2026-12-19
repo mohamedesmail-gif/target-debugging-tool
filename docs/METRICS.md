@@ -150,3 +150,14 @@ Code: `src/m16_person.jsx`. Tests: `tests/smoke.mjs` (search "2026-12-19").
 **My reports** are kept in the browser (`localStorage`, key `cp_my_reports_v1:<person>`). They do not follow a person to another device until a server keeps them.
 
 **VP changes of the same day.** Run rate card (vs last month full month and target), run rate column in the team table, Box and No segment filters (rows of `DATA.vpExtra`; no targets, no people, no new base), tables shown as cards when too narrow.
+
+
+## Calendar months outside the sales views (2026-12-19)
+- AM, team leader, head and VP views: **New** = first pickup this calendar month. **Reactivation** = not new, no pickup last calendar month, pickups this month, and active before (first pickup before last month, or pickups in an earlier month). Every merchant's numbers count from the 1st.
+- Sales views keep the sales month: new and reactivated from the 25th of last month to the 24th, counted to the month end. The "New base" section of the VP, Heads and Team leaders pages uses the sales month too.
+- Code: `scripts/build_tracker_data.py` (flags and `mtd`), `scripts/build_derived_data.py` (ASP and retention inputs). Tests: `tests/smoke.mjs`, "calendar months".
+
+## Heads and team leaders home (2026-12-19)
+- Same page as the VP home (`VpBody` in `src/m15_vp.jsx`), with a filter: a head's team leaders (and "Directly under the head" for people with no team leader: actuals only, no target row), or a team leader's AMs and sales reps (a sales rep's pickups are new pickups of the sales month).
+- **Total portfolio** = every merchant of the view (the same merchants as Pickups). **Active merchants** = those with a pickup this month. Last month active = merchants of the same portfolio with a pickup last month.
+- **Merchants to watch**: the 10 merchants with the most pickups gained and the 10 with the most lost (this month minus the same days of last month). The VP page has no merchant lists.

@@ -181,8 +181,8 @@ infos = [
  ('<StatCard label="Stable"', "Merchants whose GR % is between -15% and +15%."),
  ('<StatCard label="Churned"', "Merchants that picked up before, with no pickups yet this month."),
  ('<StatCard label="Not activated yet"', "Merchants in the portfolio that never had a parcel picked up: no first pickup date and no pickups this year or this month. Until 6 Dec 2026 they were counted as churned."),
- ('<StatCard label="Reactivations"', "Merchants active before, with no pickup in the previous 25th-to-25th month (the 25th of two months ago to the 24th of last month) and pickups again since the 25th of last month; their numbers count from the 25th of last month. Their pickups, revenue and every other number count in the portfolio totals."),
- ('<StatCard label="New"', "Merchants with a first pickup from the 25th of last month up to the 25th of this month. Their pickups, revenue and averages count from the 25th of last month (not from the 1st), and these numbers are part of every total."),
+ ('<StatCard label="Reactivations"', "Merchants active before, with no pickup last calendar month and pickups again this month; their numbers count from the 1st. Their pickups, revenue and every other number count in the portfolio totals."),
+ ('<StatCard label="New"', "Merchants with a first pickup this calendar month. Their pickups, revenue and averages count from the 1st, and these numbers are part of every total."),
 ]
 for k, t in infos:
     trep(k, k.replace('<StatCard ', '<StatCard info="' + t.replace('"', '&quot;') + '" ', 1))

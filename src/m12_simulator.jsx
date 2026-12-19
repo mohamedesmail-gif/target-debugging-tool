@@ -597,8 +597,10 @@ function SimExistingTab({ store, viewer, canMargin, initialId, costVer, month: m
           {types.plan && (
             <SimCard title="New price plan">
               <SimField label="Plan to simulate" hint={newPlan && !store.pricing.plans[newPlan] ? "This plan is not in the rate card." : (store.pricing.card[newPlan] || {}).type || ""}>
-                <input data-testid="sim-plan" style={SIM_IN} list="sim-plans" value={newPlan} onChange={(e) => setNewPlan(e.target.value)} placeholder="Pick a plan…" autoComplete="off" />
-                <datalist id="sim-plans">{prcPlanList(store, curPlan).map((p) => <option key={p} value={p} />)}</datalist>
+                <select data-testid="sim-plan" aria-label="Plan to simulate" style={SIM_IN} value={newPlan} onChange={(e) => setNewPlan(e.target.value)}>
+                  <option value="">Pick a plan…</option>
+                  {prcPlanList(store).map((p) => <option key={p} value={p}>{p}</option>)}
+                </select>
               </SimField>
               {!types.promo && <SimVolumeInputs sim={sim} P={P} setPf={setPf} />}
             </SimCard>
@@ -711,7 +713,7 @@ function SimPeerCard({ store, q, mixOk, margin, C, onPlan }) {
   }).sort((a, b) => b.send - a.send);
   const rec = margin ? info.filter((x) => x.ok && x.mine != null && x.mine > 0 && !(x.g != null && x.g < 0)).sort((a, b) => b.mine - a.mine).slice(0, 2) : [];
   const losing = info.filter((x) => x.g != null && x.g < 0).map((x) => x.pl);
-  const link = (pl, ok) => (ok ? <button data-testid="sim-peer-plan" onClick={() => onPlan(pl)} title="Use this plan" style={{ background: "none", border: "none", padding: 0, color: COLORS.navy, fontWeight: 600, textDecoration: "underline", cursor: "pointer", fontSize: 12.5 }}>{pl}</button> : <span>{pl}</span>);
+  const link = (pl, ok) => (ok && PRC_SIM_PLAN(pl) ? <button data-testid="sim-peer-plan" onClick={() => onPlan(pl)} title="Use this plan" style={{ background: "none", border: "none", padding: 0, color: COLORS.navy, fontWeight: 600, textDecoration: "underline", cursor: "pointer", fontSize: 12.5 }}>{pl}</button> : <span>{pl}</span>);
   return (
     <SimCard title={title} note={"Peers: " + fmt(mains, 0) + " main account" + (mains === 1 ? "" : "s") + " with " + P0.range + " orders a month, all industries, " + store.peers.months.slice().sort()[0] + " to " + store.peers.months.slice().sort().slice(-1)[0] + "."}>
       {(lo !== bi || hi !== bi) && <div style={{ fontSize: 12, color: COLORS.textMuted, marginBottom: 8 }}>Fewer than {SIM_PEER_MIN} main accounts had {P0.own} orders a month, so the range was widened.</div>}
@@ -830,8 +832,10 @@ function SimNewTab({ store, canMargin, costVer, month }) {
           {num("cod", "Cash on delivery % of orders")}{num("avgCod", "Average cash on delivery (EGP)", 50)}
           {num("ato", "Allow to open % of orders (flagged)")}{num("flex", "Flexship paid % of returns")}{num("ins", "Insurance % of orders")}{num("insRate", "Insurance rate %", 0.1)}{num("nd", "Next day COD % of orders")}
           <SimField label="Uses Bosta packaging"><select style={SIM_IN} value={f.pack} onChange={(e) => set("pack", e.target.value)}><option value="0">No</option><option value="1">Yes</option></select></SimField>
-          <SimField label="Price plan"><input data-testid="sim-new-plan" style={SIM_IN} list="sim-plans2" value={f.plan} onChange={(e) => set("plan", e.target.value)} placeholder="Pick a plan…" autoComplete="off" />
-            <datalist id="sim-plans2">{prcPlanList(store, null).map((p) => <option key={p} value={p} />)}</datalist></SimField>
+          <SimField label="Price plan"><select data-testid="sim-new-plan" aria-label="Price plan" style={SIM_IN} value={f.plan} onChange={(e) => set("plan", e.target.value)}>
+            <option value="">Pick a plan…</option>
+            {prcPlanList(store).map((p) => <option key={p} value={p}>{p}</option>)}
+          </select></SimField>
         </SimCard>
         <SimCard title="Order mix (%)">
           {mixTable("Pickup", zn, pick, setPick, pickAll)}{mixTable("Drop-off", zn, drop, setDrop, dropAll)}
@@ -936,7 +940,7 @@ function SimCostTab({ store, month, onMonth, onChange }) {
         {msg && <div role="alert" style={{ fontSize: 12.5, color: COLORS.amber, marginTop: 6 }}>{msg}</div>}
       </SimCard>
       <SimCard title="Applied on all merchants">{sec("all")}</SimCard>
-      <SimCard title="Middle mile cost per leg, by governorate (EGP)" note="Each order has two legs: pickup governorate and drop-off governorate. Source: September 2026, total governorate middle mile cost ÷ legs.">
+      <SimCard title="Middle mile cost per leg, by governorate (EGP)" note={"Each order has two legs: pickup governorate and drop-off governorate. A merchant's middle mile cost = its legs × the rate of the governorate. Source: " + (C.mmMonth ? "data_dev.gm_MM_GOVERNORATE_MONTHLY for " + C.mmMonth + " (the month selected), mm_cost_per_leg" : "September 2026, total governorate middle mile cost ÷ legs") + "."}>
         <div style={{ columns: "3 240px", fontSize: 12.5 }}>
           {gs.map((g) => (
             <label key={g} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, padding: "3px 0", borderBottom: `1px solid ${COLORS.panelBorder}`, breakInside: "avoid" }}>
@@ -1092,7 +1096,7 @@ function PricingSimulatorScreen({ nav, viewerKey, initialId, fromScreen, onBack 
         <div style={{ display: "flex", alignItems: "center", gap: 14, marginBottom: 14, flexWrap: "wrap" }}>
           <button data-testid="sim-back" onClick={onBack} style={UI.btn}><ArrowLeft size={15} strokeWidth={1.75} aria-hidden="true" />Back</button>
           <h1 style={{ ...UI.title, margin: 0 }}>Pricing simulator</h1>
-          <span style={{ fontSize: 12, color: COLORS.textMuted }}>{store ? "Data as of " + store.asof + ", rate card " + store.pricing_asof + ". EGP before VAT. Fulfillment revenue and cost are excluded." : ""}</span>
+          <span style={{ fontSize: 12, color: COLORS.textMuted }}>{store ? "Data as of " + store.asof + ", rate card " + store.pricing_asof + (store.pricing_plans_added ? " (Dynamic and V2 plans: " + store.pricing_plans_added.asof + ")" : "") + ". EGP before VAT. Fulfillment revenue and cost are excluded." : ""}</span>
           {store && prcCanUse(viewerKey) && <button data-testid="sim-export" className="sim-noprint" onClick={exportPdf} style={{ ...UI.btn, marginLeft: "auto" }}><Download size={15} strokeWidth={1.75} aria-hidden="true" />Export PDF</button>}
         </div>
         <style>{"@media print{.sim-noprint,[data-testid=sim-back],[role=tablist]{display:none!important}.tt-shell{background:#fff!important;min-height:0!important}.tt-wrap{max-width:none!important;padding:0!important}*{box-shadow:none!important}}"}</style>

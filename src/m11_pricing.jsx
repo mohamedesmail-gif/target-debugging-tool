@@ -105,9 +105,10 @@ function prcRun(store, id, month, plan, scope, compMode) {
 }
 
 // The plan list, current plan first, then alphabetical.
-function prcPlanList(store, curPlan) {
-  const all = Object.keys(store.pricing.plans).sort();
-  return curPlan ? [curPlan].concat(all.filter((p) => p !== curPlan)) : all;
+// 2026-12-19: only the plans whose name ends in "Dynamic" or "V2" can be simulated (the current rate card generation).
+const PRC_SIM_PLAN = (p) => /(dynamic|v2)\s*$/i.test(String(p || ""));
+function prcPlanList(store) {
+  return Object.keys(store.pricing.plans).filter(PRC_SIM_PLAN).sort();
 }
 
 function prcDelta(a, b) { return b == null || a == null ? null : b - a; }
@@ -123,11 +124,12 @@ function PrcGm2Badge({ res, C }) {   // C: cost settings, for the GM2 variance t
   const tol = PRC_ENG.tolOf(variance, C && C.tolG != null ? C : { tolG: -0.01, tolY: -0.04 });
   const col = tol === "g" ? COLORS.teal : tol === "y" ? COLORS.amber : COLORS.coral;
   const bg = tol === "g" ? COLORS.tealDim : tol === "y" ? COLORS.amberDim : COLORS.coralDim;
-  const head = variance >= 0 ? "Above the expected GM2" : tol === "g" ? "In line with the expected GM2" : tol === "y" ? "Slightly below the expected GM2" : "Below the expected GM2";
+  // 2026-12-19: the box says only whether the change needs management approval. Green (at or near the expected GM2 after compensation of
+  // the volume range): no approval. Yellow or red (below it by more than the tolerance of the Cost assumptions tab): approval needed.
+  const head = tol === "g" ? "Change doesn't need management approval" : "Change needs management approval";
   return (
     <div data-testid="gm2-verdict" data-tol={tol} data-gap={variance.toFixed(4)} style={{ background: bg, border: `1px solid ${COLORS.panelBorder}`, borderRadius: THEME.radius.tile, padding: "12px 16px", fontSize: 13, lineHeight: 1.5 }}>
-      <strong style={{ color: col }}>{head}</strong> after compensation for merchants doing {PRC_ENG.gm2RangeLabel(band, true)} orders a month
-      {" "}({fmt(band[3], 0)} account{band[3] === 1 ? "" : "s"} in this range in September 2026{band[3] < 10 ? ", too few to rely on" : ""}).
+      <strong style={{ color: col }}>{head}</strong>
     </div>
   );
 }

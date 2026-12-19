@@ -285,7 +285,8 @@ const PRC_ENG = (function () {
     // when chosen in Settings, else the month's own.
     var T = base.tab;
     if (T && C.costMonth) {
-      cost.mm = T.mm * k; cost.lmVar = T.lmVar * k; cost.hub = T.hub * k; cost.comm = T.comm * k;
+      if (!C.mmMonth) cost.mm = T.mm * k;   // with the month's governorate rates, middle mile = legs x rate (within 0.1% of the table's line)
+      cost.lmVar = T.lmVar * k; cost.hub = T.hub * k; cost.comm = T.comm * k;
       cost.reverse = T.reverse * k; cost.cod = T.cod * k;
       if (C.compMode !== '3m') cost.comp = T.comp * k;
       res.costFromTable = true;
@@ -418,6 +419,9 @@ const PRC_ENG = (function () {
       var md = store.month_cost[cm].defaults || {};
       var mapD = { lmVar: 'lm_var_per_success', hub: 'hub', comm: 'comm', reverse: 'reverse_per_rto', codPct: 'cod_pct', fmPerOrder: 'fm_per_order_default', lmFixed: 'lm_fixed', matPerOrder: 'mat_per_order_default' };
       for (var dk in mapD) if (md[mapD[dk]] != null && isFinite(+md[mapD[dk]])) C[dk] = +md[mapD[dk]];
+      // 2026-12-19: middle-mile cost per leg of that month per governorate (data_dev.gm_MM_GOVERNORATE_MONTHLY, sql/pull_pricing_mm_governorate.sql)
+      var mmM = store.month_cost[cm].mm;
+      if (mmM) { for (var gv in mmM) if (isFinite(+mmM[gv])) C.mm[gv] = +mmM[gv]; C.mmMonth = cm; }
       o = store.local_overrides || {};
     }
     C.costMonth = cm;
