@@ -21,7 +21,7 @@ const PAYLOAD = JSON.parse(fs.readFileSync(new URL('../dist/payload.json', impor
 const root = createRoot(document.getElementById('root'));
 root.render(React.createElement(TT, { payload: PAYLOAD }));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-for (let i = 0; i < 100 && !document.body.textContent.includes('Activity analysis'); i++) await sleep(100);
+for (let i = 0; i < 100 && !document.querySelector('[data-testid="vp-home"]'); i++) await sleep(100);
 await sleep(400);
 const t = () => (document.querySelector('[data-testid="live-section"]') || { textContent: '' }).textContent;
 let pass = 0, fail = 0; const check = (n, ok, x) => { ok ? pass++ : fail++; console.log((ok ? 'PASS ' : 'FAIL ') + n + (x ? '  -> ' + x : '')); };

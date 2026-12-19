@@ -92,3 +92,72 @@ ASP = (shipping revenue + VAS revenue) ÷ delivered parcels. No view shows a shi
 ## Merchant groups (AM, team leader, head and VP views)
 
 Growers / Droppers / Stable (GR % vs the same days of last month, ±15%), Churned (picked up before, no pickup this month yet), Not activated yet (from 6 Dec 2026: never had a parcel picked up, meaning no first pickup date, no pickups this year or this month and no last activity; these were counted as churned before), New (first pickup from the 25th of last month to the 25th of this month; its pickups, delivered parcels, revenue, ASP and average per working day count from the 25th of last month, not from the 1st, and are part of every total) and Reactivations (on 25th-to-25th months: no pickup from the 25th of two months ago to the 24th of last month, pickups since the 25th of last month, active before that; counted from the 25th of last month like new merchants). Each merchant is in exactly one group; the groups add up to the portfolio.
+
+
+## VP home (2026-12-13)
+
+The page shows the VP's whole scope (every business) or one of the five teams (the team filter).
+- **Where we stand:**
+  - Pickups, ASP and retention against target, from the same scorecards as before (`orgScore`).
+  - Previous month, pickups: the same merchants' pickups in the same days of last month (`ptd`) and in the full month (`prevPicked`).
+  - Previous month, ASP and retention: last month's scorecard (`data/history/<YYYY-MM>/expected_org.json`, per head, mapped to the team), added to
+    the data as `DATA.prevOrg` by `scripts/assemble.py`.
+- **Merchant activity:** each merchant is in at most one group.
+  - Fresh churn: no pickup this month, picked up last month. Pickups = −(same days of last month).
+  - Churned: no pickup this month or last month, picked up before. Pickups = −(its last active month × working days gone ÷ working days in the month).
+  - Stopper: an existing merchant with pickups this month and a pickup in the last 30 days, but none in the last 3 working days (Fridays are
+    not working days). Pickups = this month − same days of last month.
+  - Grower or dropper: the existing rule (average per working day ±15% against the same days of last month). Pickups = this month − same days of last month.
+  - Stable, new, reactivated and not-activated merchants are in no group.
+  - Net change = the sum of the five groups.
+- **Sales & AMs:**
+  - Pace = pickups ÷ (target × share of the month's working days gone). Sales reps use new pickups and the sales month.
+  - Top 10 ranks by pace. The team table counts On track (includes Achieved), At risk and Behind with the scorecard status rule. Open a team to see each person.
+- **New base:** the sales reps' new merchants and reactivations of the sales month.
+  - Share of pickups = their pickups ÷ every pickup of the view.
+  - ASP contribution = the ASP of every merchant of the view minus their ASP without the new base, in EGP and as a share of that ASP.
+- **Not shown:** a comparison with yesterday. The data holds no copy of yesterday's groups.
+
+
+## AMs and Sales home (2026-12-19)
+Code: `src/m16_person.jsx`. Tests: `tests/smoke.mjs` (search "2026-12-19").
+
+**Period.** AM view: the calendar month to date, against the same day numbers of last month. Sales view: the sales month to date (from the 25th), against the same day numbers of the previous sales month. A day that does not exist in the shorter month has no match.
+
+**Daily data.** The merchant profile store (`profile_store`, built from `sql/pull_daily_packs.sql`, `mart.v_merchant_daily_wide`): one row per merchant per day from the 1st of last month to the as-of day. Fridays are included.
+
+**Measures** (summed over days and merchants):
+- Pickups = parcels picked. Revenue = delivery revenue total (shipping + VAS), EGP. ASP = revenue ÷ delivered parcels.
+- DSR = sum of DSR numerators ÷ sum of DSR denominators. ASR the same with the ASR numerator and denominator.
+- Lost, Damaged = parcels. Compensations = EGP.
+- Reports count calendar days, so a new merchant's pickups from the 25th of last month to the month end are in "Where we stand" but not in the reports. This is why the two pickups totals can differ a little.
+
+**Where we stand.**
+- Run rate = pickups so far + (pickups so far ÷ working days gone) × working days left.
+- AM: last month same days = sum of `ptd`; last month full = sum of `prevPicked`; last month ASP = sum `pRev` ÷ sum `pDlv` (same days); last month retention = merchants with pickups two months ago and last month ÷ merchants with pickups two months ago (monthly packs, same portfolio).
+- Sales: new pickups, run rate, ASP of fresh sales and churn against the sales-month targets. No previous-month numbers.
+
+**Merchant activity groups**, per period (day, week or to date), comparing pickups with the same days one month back:
+- Growers: at least 15% more. Droppers: at least 15% fewer, still picking up. Stable: in between.
+- New or back: pickups now, none in the same days one month back.
+- Fresh churned: no pickup in the period, pickups in the previous month (or previous sales month).
+- Churned: no pickup in the period or in the previous month, pickups earlier this year.
+
+**Consignee score** (`data/consignee_scores.json`, `sql/pull_consignee_scores.sql`): parcels by the month of their first confirmed delivery attempt and by the colour of the consignee's phone. Red: success rate below 40% (0% included). Yellow: 40% to below 70%. Green: 70% or more. No history: no score. Consignees = distinct phones per merchant; a phone shared by two merchants counts once for each. Phone search is not in this build: it needs a lookup service.
+
+**Comparison.** Day vs day; a day vs the same day one week earlier; week vs week (7-day blocks from the start of each period); month to date vs last month (same days or full month).
+
+**My reports** are kept in the browser (`localStorage`, key `cp_my_reports_v1:<person>`). They do not follow a person to another device until a server keeps them.
+
+**VP changes of the same day.** Run rate card (vs last month full month and target), run rate column in the team table, Box and No segment filters (rows of `DATA.vpExtra`; no targets, no people, no new base), tables that fit the page on a computer and scroll sideways on a phone, with a solid fixed first column (the row-card layout was removed the same day).
+
+
+## Calendar months outside the sales views (2026-12-19)
+- AM, team leader, head and VP views: **New** = first pickup this calendar month. **Reactivation** = not new, no pickup last calendar month, pickups this month, and active before (first pickup before last month, or pickups in an earlier month). Every merchant's numbers count from the 1st.
+- Sales views keep the sales month: new and reactivated from the 25th of last month to the 24th, counted to the month end. The "New base" section of the VP, Heads and Team leaders pages uses the sales month too.
+- Code: `scripts/build_tracker_data.py` (flags and `mtd`), `scripts/build_derived_data.py` (ASP and retention inputs). Tests: `tests/smoke.mjs`, "calendar months".
+
+## Heads and team leaders home (2026-12-19)
+- Same page as the VP home (`VpBody` in `src/m15_vp.jsx`), with a filter: a head's team leaders (and "Directly under the head" for people with no team leader: actuals only, no target row), or a team leader's AMs and sales reps (a sales rep's pickups are new pickups of the sales month).
+- **Total portfolio** = every merchant of the view (the same merchants as Pickups). **Active merchants** = those with a pickup this month. Last month active = merchants of the same portfolio with a pickup last month.
+- **Merchants to watch**: the 10 merchants with the most pickups gained and the 10 with the most lost (this month minus the same days of last month). The VP page has no merchant lists.

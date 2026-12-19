@@ -58,7 +58,7 @@ const expectFor = (people, reps) => {
 const shows = (e) => { const t = box(); return t.includes('Created today' + n0(e.c)) && t.includes('Picked up today' + n0(e.p)); };
 
 createRoot(document.getElementById('root')).render(React.createElement(TT, { payload: PAYLOAD }));
-for (let i = 0; i < 100 && !document.body.textContent.includes('Activity analysis'); i++) await sleep(100);
+for (let i = 0; i < 100 && !document.querySelector('[data-testid="vp-home"]'); i++) await sleep(100);
 await sleep(300);
 const expAm = (a) => expectFor([a.name], []);
 const expTl = (t) => expectFor(O.ams.filter((a) => a.tlId === t.id).map((a) => a.name).concat(t.name), O.sales.filter((s) => s.tlId === t.id));
@@ -71,24 +71,25 @@ const amsSeen = new Set();
 for (const t of O.tls) {
   if (!Array.from(entSel().options).some((o) => o.value === t.id)) { check('Team leaders · ' + t.name + ': listed in the picker', false); continue; }
   setSel(entSel(), t.id); await sleep(150);
-  if (memSel() && memSel().value) { setSel(memSel(), ''); await sleep(100); }
   const e = expTl(t); got['Team leaders|' + t.name] = e;
   check('Team leaders · ' + t.name + ': Live = created today ' + n0(e.c) + ', picked up today ' + n0(e.p), shows(e), box().slice(0, 160));
   check('Team leaders · ' + t.name + ': the footer says the view counts by today\'s owner', /owner from public\.businesses/.test(box()), box().slice(-200));
-  for (const a of O.ams.filter((x) => x.tlId === t.id)) {
-    setSel(memSel(), 'a:' + a.name); await sleep(120);
-    const ea = expAm(a); got['AMs|' + a.name] = ea; amsSeen.add(a.name);
-    check('AM · ' + a.name + ': Live = created today ' + n0(ea.c) + ', picked up today ' + n0(ea.p), shows(ea), box().slice(0, 160));
-  }
-  setSel(memSel(), ''); await sleep(80);
 }
-O.ams.filter((a) => !amsSeen.has(a.name)).forEach((a) => { got['AMs|' + a.name] = expAm(a); console.log('  note: AM ' + a.name + ' has no team leader in the org, so it has no business-level view here; expected numbers only'); });
+// each AM on the AMs view (2026-12-19: the team leader page has no Team member drop-down any more; Live is the whole team there)
+click(btn('AMs')); await sleep(250);
+for (const a of O.ams) {
+  if (!Array.from(entSel().options).some((o) => o.value === a.name)) continue;
+  setSel(entSel(), a.name); await sleep(150);
+  const ea = expAm(a); got['AMs|' + a.name] = ea; amsSeen.add(a.name);
+  check('AM · ' + a.name + ': Live = created today ' + n0(ea.c) + ', picked up today ' + n0(ea.p), shows(ea), box().slice(0, 160));
+}
+O.ams.filter((a) => !amsSeen.has(a.name)).forEach((a) => { got['AMs|' + a.name] = expAm(a); console.log('  note: AM ' + a.name + ' is not in the AMs picker; expected numbers only'); });
 // heads: each team tab opens on Totals = the head's view; every head must be matched once
 click(btn('Heads')); await sleep(250);
 const heads = new Map(O.heads.map((h) => [h.name, expHead(h)])); const matched = new Set();
 const teamTabs = ['Key Accounts', 'Growth Fashion', 'Growth General Trade', 'Growth Cosmetics', 'Startups'].filter((x) => btn(x));
 for (const tab of teamTabs) {
-  click(btn(tab)); await sleep(200); if (btn('Totals')) { click(btn('Totals')); await sleep(150); }
+  click(btn(tab)); await sleep(200);
   const hit = [...heads].find(([n, e]) => !matched.has(n) && shows(e));
   if (hit) { matched.add(hit[0]); got['Heads|' + hit[0]] = hit[1]; }
   check('Heads · ' + tab + ': Live equals one head\'s scope' + (hit ? ' (' + hit[0] + ': created today ' + n0(hit[1].c) + ', picked up today ' + n0(hit[1].p) + ')' : ''), !!hit, box().slice(0, 160));
@@ -101,8 +102,7 @@ if (cases) {
   check('a merchant owned by a head counts in that head\'s view (checked on screen)', !!got['Heads|' + cases.head.name] && got['Heads|' + cases.head.name].ids.has('NEW_TEST_BIZ_2'));
   if (cases.tl) check('a merchant owned by a team leader counts in the team leader\'s and the head\'s views', got['Team leaders|' + cases.tl.name].ids.has('NEW_TEST_BIZ_3') && !!got['Heads|' + cases.head.name] && got['Heads|' + cases.head.name].ids.has('NEW_TEST_BIZ_3'));
   // the merchant list names the owner today (AM B's business level)
-  const bt = O.ams.find((a) => a.name === cases.B).tlId;
-  click(btn('Team leaders')); await sleep(200); setSel(entSel(), bt); await sleep(150); setSel(memSel(), 'a:' + cases.B); await sleep(150);
+  click(btn('AMs')); await sleep(200); setSel(entSel(), cases.B); await sleep(200);
   { const bs = Array.from(document.querySelectorAll('button')).filter((b) => b.textContent.trim() === 'Created by merchant'); click(bs[bs.length - 1]); await sleep(150); }
   const lists = document.querySelectorAll('[data-testid="live-list"]'), list = lists[lists.length - 1]; const row = list && Array.from(list.querySelectorAll('tbody tr')).find((tr) => tr.textContent.includes('NEW_TEST_BIZ_1'));
   check('the merchant list shows the new merchant with its owner today', !!row && row.textContent.toLowerCase().includes(cases.B.toLowerCase()), row && row.textContent);

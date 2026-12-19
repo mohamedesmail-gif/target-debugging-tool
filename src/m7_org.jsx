@@ -79,10 +79,10 @@ function OrgCard({ label, info, value, sub, accent, children }) {
 }
 const AM_PERIOD = NEW_DM(DATA.asOf.slice(0, 8) + "01") + " – " + NEW_DM(DATA.asOf);
 const ORG_INFO = {
-  pickups: "Portfolio pickups this calendar month so far (" + AM_PERIOD + ") vs the monthly target. New and reactivated merchants count from the 25th of last month. Green = ahead of the share of the month already worked (" + ORG.wdElapsed + " of " + DATA.wdFull + " working days), red = behind.",
+  pickups: "Portfolio pickups this calendar month so far (" + AM_PERIOD + ") vs the monthly target. Every merchant counts from the 1st (the 25th rule is for the sales views only). Green = ahead of the share of the month already worked (" + ORG.wdElapsed + " of " + DATA.wdFull + " working days), red = behind.",
   newPickups: "Pickups of this sales rep's new merchants and reactivations in the sales month (" + SALES_PERIOD + "). New = first pickup " + SALES_NEW_PERIOD + " (public.businesses.firstpickuppickedupat) with this sales rep as owner. Reactivation = active before, no pickup " + SALES_PREV_PERIOD + " and back " + SALES_NEW_PERIOD + ". All their numbers count from " + SALES_PERIOD + " (to the end of the month)." + (SALES_TARGETS_NOTE ? " Target: " + SALES_TARGETS_NOTE + "." : ""),
   fresh: "Pickups of the new merchants and reactivations of the sales reps in this team, in the sales month (" + SALES_PERIOD + "): the 'Fresh Sales Target' in the sheet." + (SALES_TARGETS_NOTE ? " Target: " + SALES_TARGETS_NOTE + "." : ""),
-  asp: "ASP = delivery revenue ÷ delivered parcels, this calendar month so far (" + AM_PERIOD + "; new and reactivated merchants from the 25th of last month). The target is taken straight from the sheet, with no growth percentage. Green = at or above target.",
+  asp: "ASP = delivery revenue ÷ delivered parcels, this calendar month so far (" + AM_PERIOD + "; every merchant from the 1st). The target is taken straight from the sheet, with no growth percentage. Green = at or above target.",
   aspFresh: "ASP of this sales rep's new merchants and reactivations in the sales month (" + SALES_PERIOD + "): delivery revenue ÷ delivered parcels. Target from the sheet." + (SALES_TARGETS_NOTE ? " " + SALES_TARGETS_NOTE + "." : ""),
   retention: "Share of the merchants active last month (any pickup) that already have a pickup this month. Provisional: many simply haven't picked up yet, so the figure rises through the month. Target = minimum retention from the sheet.",
   churn: "Of last sales month's new merchants of these sales reps (first pickup " + SALES_PREV_PERIOD + "), the share with no pickup yet in this sales month (" + SALES_PERIOD + "). Provisional until " + NEW_DM(SALES_M.end || DATA.newTo) + ". Target = maximum churn: for Growth and Key sales the sheet's 'Churn%' column (0.81–0.86) is read as RETENTION, so max churn = 1 minus it (14–19%); the Startups unlabelled 0.25 is max churn 25%.",
@@ -222,7 +222,7 @@ function LevelBar({ nav, current }) {
       </nav>
       <div className="tt-bar-actions">
         <MonthPicker current={current} />
-        {nav.openDaily && !IS_HISTORY && current !== "sales" && <button data-testid="daily-btn" onClick={() => nav.openDaily(current)} style={UI.btn}><CalendarDays size={15} strokeWidth={1.75} aria-hidden="true" />Daily analysis</button>}
+        {nav.openDaily && !IS_HISTORY && current !== "sales" && current !== "vp" && <button data-testid="daily-btn" onClick={() => nav.openDaily(current)} style={UI.btn}><CalendarDays size={15} strokeWidth={1.75} aria-hidden="true" />Daily analysis</button>}
         {nav.openSimulator && <button data-testid="sim-btn" onClick={() => nav.openSimulator()} style={UI.btnPrimary}><Calculator size={15} strokeWidth={1.75} aria-hidden="true" />Pricing simulator</button>}
         {AUTH_ENABLED && (<>
           <span data-testid="user-chip" style={{ fontSize: 12.5, color: COLORS.text }}><strong>{nav.session.name}</strong><span style={{ color: COLORS.textMuted }}> · {authRoleOf(nav.session)}</span></span>
@@ -387,22 +387,7 @@ function SalesScreen({ nav }) {
       </div>
       <div data-testid="sales-period" style={{ color: COLORS.textMuted, fontSize: 13, margin: "6px 0 18px" }}>sales · {s.team} · sales month {SALES_M.label} ({SALES_PERIOD}, {el} of {full} working days) · {all.length} merchants (new, reactivations and churned from last sales month's new) · data as of {DATA.asOf}{SALES_TARGETS_NOTE ? " · " + SALES_TARGETS_NOTE : ""}</div>
       <BizSearch />
-      <AchievementBar pct={goal ? ofTarget * 100 : null} detail={goal ? fmt(pk) + " of " + fmt(goal) + " new pickups" : fmt(pk) + " new pickups"} />
-      <TargetSections sc={sc} kind="sales" ent={s} over={{ actual: pk, target: goal, avgDaily, projected: run, projPct: runPct, needDaily: goal / full }} />
-      <SectionLabel>Merchants &middot; new, reactivations and churned (adds up to {all.length})</SectionLabel>
-      <div className="tt-kpis" style={{ ...UI.card, display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 160px), 1fr))", gap: 12, marginBottom: 22 }}>
-        {[["New", "New", COLORS.purple, SALES_NEW_PHRASE, "Merchants whose first pickup is " + SALES_NEW_PERIOD + " and who have this sales rep as owner. Their numbers count " + SALES_PERIOD + ".", nNew],
-          ["Reactivations", "Reactivation", COLORS.chart, "back " + SALES_NEW_PERIOD, "Merchants of this sales rep that were active before, with no pickup in the previous sales month (" + SALES_PREV_PERIOD + ") and back " + SALES_NEW_PERIOD + ". Their numbers count " + SALES_PERIOD + ", in the new pickups and the ASP.", nReact],
-          ["Churned", "Churned", COLORS.slate, "last sales month's new, no pickup yet", "Merchants that were new in the previous sales month (first pickup " + SALES_PREV_PERIOD + ") and have no pickup yet in this sales month. Provisional until " + NEW_DM(SALES_M.end) + ".", nChurn]].map(([l, k, c, sub, info, n]) => (
-          <StatCard key={k} info={info} label={l} value={n} sub={fmt((n / (all.length || 1)) * 100, 0) + "% of merchants · " + sub} accent={c} />
-        ))}
-      </div>
-      {pk < goal && goal > 0 && (
-        <div style={{ display: "flex", alignItems: "baseline", gap: 10, padding: "14px 16px", borderRadius: 10, marginBottom: 22, background: COLORS.coralDim, border: `1px solid ${COLORS.coral}` }}>
-          <span style={{ fontSize: 20, fontWeight: 700, fontFamily: THEME.font, color: COLORS.coral }}>{fmt((1 - ofTarget) * 100, 1)}%</span>
-          <span style={{ fontSize: 13, color: COLORS.textMuted }}>short of the monthly target ({fmt(goal - pk)} new pickups still needed) &mdash; currently at {fmt(ofTarget * 100, 1)}% of the monthly target.</span>
-        </div>
-      )}
+      <PersonHome kind="sales" s={s} />   {/* 2026-12-19: Live, Where we stand, Reports, Comparison, Actions (src/m16_person.jsx) */}
       <SectionLabel>Merchant detail &middot; click a row for more</SectionLabel>
       <div style={{ display: "flex", gap: 6, alignItems: "center", margin: "-6px 0 10px", flexWrap: "wrap" }}>
         {[["pickups", "Pickups"], ["asp", "ASP"]].map(([k, l]) => (

@@ -34,7 +34,7 @@ for bid, (mpack, dpack) in store['p'].items():
     days = [list(map(int, s.split(','))) for s in dpack.split(';')]
     NDAYS = len(days) - PREV_LEN                                 # days of the current month in the pack
     oc, sp_ = days[PREV_LEN:], days[:min(NDAYS, PREV_LEN)]       # current month so far / the same days of the previous month (at most all of it: 31 Oct vs 30 Sep)
-    if bid in NEW_IDS: oc = days[NWI:]                           # a new or reactivated merchant is measured from the 25th of last month (as in build_tracker_data.py)
+    # 2026-12-19: every merchant is measured on the calendar month in these views (the 25th rule is for the sales views only)
     asp[bid] = [sum(d[5] for d in oc), sum(d[6] for d in oc), sum(d[4] for d in oc), sum(d[5] for d in sp_), sum(d[6] for d in sp_), sum(d[4] for d in sp_)]
     ptd[bid] = sum(d[3] for d in sp_); td[bid] = sum(d[3] for d in oc)
     sepm = list(map(int, mpack.split(';')[PREV_ROW].split(',')))                            # last month's monthly row

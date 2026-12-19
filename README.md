@@ -51,6 +51,41 @@ The app has no embedded data: `docs/DATA_SOURCES.md` lists every data point and 
 ## Live section (new)
 Every view starts with a Live block (parcels created and picked up today, from `fact.deliveries_live`), above the targets. Feed: `jobs/refresh_live.py` writes `live.json` every minute; the page reads it. Details and rules: `docs/LIVE.md`.
 
+## Latest changes (Dec 19)
+- **VP view fixes** (`src/m15_vp.jsx`, `src/theme.js`):
+  - Tables stay normal tables (the row-card layout was tried and removed the same day). They fit the page on a computer; on a phone they scroll sideways with a fixed first column.
+  - The first column of any table that still scrolls (phone) has a solid background, so numbers no longer show through the names.
+  - New Run rate card: run rate against last month's full month and against the target. The team table has a run rate column.
+  - Box and No segment are two more team filters (actuals only: no targets, AMs or sales reps).
+- **AMs and Sales views rebuilt** (`src/m16_person.jsx`) in this order: Live, 1 Where we stand, 2 Reports, 3 Comparison, 4 Actions (coming soon), then the Merchant detail table, unchanged.
+  - Reports: Total portfolio MTD (open by default), Merchant activity analysis (with a status filter), Overall consignee score. Daily, weekly or to date; total or merchant level. At merchant level the days or weeks are columns. Every report downloads as Excel. People can build their own reports (kept in their browser).
+  - Comparison: any report measure, day vs day, day vs the same day last week, week vs week, month vs month; total or merchant level.
+  - Rules and sources: `docs/METRICS.md`, "AMs and Sales home (2026-12-19)".
+- **Consignee scores** now carry the number of consignees per merchant, month and colour (`sql/pull_consignee_scores.sql`).
+- **Heads and team leaders views rebuilt** as the VP page (`src/m15_vp.jsx`, `LeadHome`): Live, 1 Where we stand, 2 Merchant activity, 3 Sales & AMs (team leader: My team), 4 New base, 5 Merchants to watch. The team tabs of the Heads view stay. The filter is the head's team leaders (plus "Directly under the head") or the team leader's AMs and sales reps, with a button to open that person's own view.
+- **Total portfolio and active merchants**: a card and two table columns in the VP, Heads and Team leaders views.
+- **Calendar months outside the sales views**: the 25th-to-24th rule now applies to the sales views only. In the AM, team leader, head and VP views a new merchant is one with a first pickup this calendar month, a reactivation has no pickup last calendar month, and every number counts from the 1st (`scripts/build_tracker_data.py`, `scripts/build_derived_data.py`). Past months in the month filter were built with the old rule.
+- **Drop-down lists** have one style everywhere (`src/theme.js`). The VP team filter scrolls sideways on one line again.
+- **Comparison** has an Include filter for the measures.
+- **Pricing simulator**:
+  - The plan lists show only plans whose name ends in "Dynamic" or "V2" (23 plans, added to the packs from `mart.v_pricing_rate_card` on 2026-12-19; no other plan changed).
+  - Middle mile = a merchant's legs × the rate of each governorate for the selected month, from `data_dev.gm_MM_GOVERNORATE_MONTHLY` (`sql/pull_pricing_mm_governorate.sql`). It is within 0.1% of the P&L table's middle mile line.
+  - The GM2 box now says only "Change doesn't need management approval" (green) or "Change needs management approval" (yellow or red).
+
+## Latest changes (Dec 13)
+- **VP view rebuilt** (`src/m15_vp.jsx`) as one page in this order: Live (as before), 1 Where we stand, 2 Merchant activity, 3 Sales & AMs, 4 New base.
+  - One team filter drives sections 1 to 4. It works on phones and on the web.
+  - The VP view has no merchant lists and no Daily analysis button.
+  - Cards show numbers only; every explanation is behind an info icon.
+  - The Pricing simulator button stays at the top right.
+  - Rules: `docs/METRICS.md`, "VP home (2026-12-13)".
+- **Pricing simulator:**
+  - Cost comes line by line from `data_dev.gm_merchant_monthly`.
+  - The GM2 range has GM2 before and after compensation, and no expected value is below 20%.
+  - No P&L, cost or GM2 lines for anyone. Heads and the VP get a verdict that compares the simulated GM2 after compensation with the range.
+  - The Cost assumptions tab follows the selected month.
+  - Details: `docs/DATA_SOURCES.md`, "Simulator changes of 2026-12-13".
+
 ## Latest changes (Dec 8)
 - Live section: every number now leaves out deleted parcels, Terminated parcels (`state_code` 48) and parcels of excluded businesses (`public.businesses.is_excluded`). Applies to all views, today, yesterday and the baseline. 7 Dec full day: created 181,141 -> 180,518, picked up 179,009 -> 178,436. `sql/live_meta.sql`, `sql/live_rows.sql`, `docs/LIVE.md`.
 

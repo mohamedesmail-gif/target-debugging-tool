@@ -59,6 +59,11 @@ const THEME_CSS = (() => {
 .tt-root :focus-visible{outline:2px solid ${c.navy};outline-offset:2px;border-radius:${THEME.radius.small}px}
 .tt-root input:focus-visible,.tt-root select:focus-visible{outline-offset:0;border-color:${c.navy}!important;box-shadow:0 0 0 3px rgba(33,37,75,.14)}
 .tt-root input::placeholder{color:${c.muted};opacity:1}
+/* drop-down lists (2026-12-19): one style everywhere: white, rounded, a thin border, a chevron on the right, no browser look.
+   !important because many selects set an inline "background" (which would hide the chevron) */
+.tt-root select{-webkit-appearance:none!important;-moz-appearance:none!important;appearance:none!important;background-color:#fff;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%2321254B' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")!important;background-repeat:no-repeat!important;background-position:right 12px center!important;background-size:12px 8px!important;padding-right:36px!important;border:1px solid ${c.lineStrong}!important;border-radius:${THEME.radius.input}px!important;min-height:38px;font-weight:600;color:${c.text};cursor:pointer;box-shadow:0 1px 0 rgba(28,29,33,.03)}
+.tt-root select:hover:not(:disabled){border-color:${c.navy}!important}
+.tt-root select::-ms-expand{display:none}
 .tt-root input:disabled,.tt-root select:disabled{background:${c.control};color:${c.muted};cursor:not-allowed}
 .tt-root tr[style*="cursor: pointer"]:hover td{background:${c.card}}
 .tt-root th[style*="cursor: pointer"]:hover{color:${c.text}}
@@ -90,8 +95,9 @@ const THEME_CSS = (() => {
   .tt-kpis{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:10px!important;padding:12px!important}
   .tt-stack-sm{flex-direction:column!important;align-items:stretch!important}
   .tt-full-sm{width:100%!important;min-width:0!important;max-width:100%!important}
-  .tt-root table td:first-child,.tt-root table th:first-child{position:sticky;left:0;z-index:1;background:inherit}
+  .tt-root table td:first-child,.tt-root table th:first-child{position:sticky;left:0;z-index:1;background:${c.page};box-shadow:1px 0 0 ${c.line}}   /* solid: the scrolled cells must not show through (2026-12-19) */
   .tt-root table thead th:first-child{background:${c.card}}
+  .tt-root table tr[style*="background"]>:first-child{background:inherit}   /* a highlighted row keeps its colour in the fixed first column */
   .tt-root input[type="text"],.tt-root input[type="number"],.tt-root input[type="date"],.tt-root input:not([type]),.tt-root select{font-size:16px!important}
 }
 `;

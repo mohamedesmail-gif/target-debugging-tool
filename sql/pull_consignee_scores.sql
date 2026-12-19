@@ -6,6 +6,8 @@
 --              (the score table stores '+20...', the attempts table '20...').
 -- Score band = the consignee's delivery_success_rate (0-100, one row per phone):
 --              0 or no score -> 'No data'; below 40 -> 'Bad'; 40 to below 70 -> 'Medium'; 70 or more -> 'High'.
+-- Consignees = distinct consignee phones per merchant, month and band (added 2026-12-19 for the AMs and Sales reports).
+-- A phone that received parcels from two merchants counts once in each merchant.
 -- __FROM__ and __TO__ are inclusive confirmed dates.
 WITH cfs AS (
   SELECT REGEXP_REPLACE(consignee_phone, '[^0-9]', '') AS phone, MAX(delivery_success_rate) AS dsr
@@ -26,7 +28,8 @@ SELECT p.business_id,
             WHEN c.dsr < 70 THEN 'Medium'
             ELSE 'High' END AS band,
        COUNT(*) AS parcels,
-       SUM(p.delivered) AS delivered
+       SUM(p.delivered) AS delivered,
+       COUNT(DISTINCT p.phone) AS consignees
 FROM p
 LEFT JOIN cfs c ON c.phone = p.phone
 GROUP BY 1, 2, 3

@@ -131,8 +131,12 @@ ok(moved > sample.length / 2, 'changing the plan should move revenue for most me
 // ---- 5. the GM2 benchmark bands are well formed ----------------------------
 // 2026-12-06: GM2 before compensation from the September 2026 actual P&L (sql/gm2_bands_sep2026.sql), with the accounts per band
 ok(ENG.gm2Range(2000)[2] === 0.3747, 'the 1,001-3,000 band expects 37.47% (GM2 before compensation)');
-ok(ENG.gm2Range(50000)[2] === 0.0314 && ENG.gm2Range(50000)[3] === 3, 'the 41,001-60,000 band expects 3.14% from 3 accounts');
-ok(ENG.gm2Range(100000)[2] === 0.0974 && ENG.gm2Range(100000)[3] === 2, 'the 60,001+ band expects 9.74% from 2 accounts');
+// 2026-12-13: the expected GM2 is never below 20% (a band measured below 20% is set to 20%, the others keep their value);
+// index 4 is GM2 after compensation, the one the simulated GM2 after compensation is compared with; 5 and 6 keep the measured values
+ok(ENG.gm2Range(50000)[2] === 0.20 && ENG.gm2Range(50000)[5] === 0.0314 && ENG.gm2Range(50000)[3] === 3, 'the 41,001-60,000 band: measured 3.14% from 3 accounts, expected 20%');
+ok(ENG.gm2Range(100000)[2] === 0.20 && ENG.gm2Range(100000)[4] === 0.20 && ENG.gm2Range(100000)[6] === 0.0830, 'the 60,001+ band: 20% before and after compensation (measured 9.74% / 8.30%)');
+ok(ENG.gm2Range(2000)[4] === 0.3578 && ENG.gm2Range(12000)[4] === 0.20 && ENG.gm2Range(12000)[2] === 0.2149, 'GM2 after compensation: 35.78% for 1,001-3,000; 10,001-16,000 after is 19.56% measured, so 20%');
+ok(ENG.GM2_RANGE.every((g) => g[2] >= 0.2 && g[4] >= 0.2), 'no expected GM2 below 20%');
 ok(ENG.GM2_RANGE.every((g, i) => g[3] > 0 && (i === 0 || g[0] === ENG.GM2_RANGE[i - 1][1] + 1)), 'every band has an account count and the bands follow each other');
 ok(ENG.tolOf(-0.005, C) === 'g' && ENG.tolOf(-0.02, C) === 'y' && ENG.tolOf(-0.09, C) === 'r', 'tolerance colours');
 
@@ -150,7 +154,13 @@ ok(ENG.tolOf(-0.005, C) === 'g' && ENG.tolOf(-0.02, C) === 'y' && ENG.tolOf(-0.0
     ok(near(e1.zone, 0) && near(e1.xcod, 457.39), 'EGY-(-1A): zone 0, extra COD 457.39');
     ok(near(am.codfee, 119804.3), 'AMAZON: COD fee 119,804.30, got ' + am.codfee);
     if (store.margin !== false) {
-      ok(Cm.costMonth === '2026-10' && ENG.costSettings(store, 'month', '2026-09').costMonth === null, 'October uses its own cost (data_dev.gm_merchant_monthly), September the cost file');
+      ok(Cm.costMonth === '2026-10' && ENG.costSettings(store, 'month', '2026-09').costMonth === '2026-09' && ENG.costSettings(store, 'month', '2026-08').costMonth === null,
+        'October and September use their own cost (data_dev.gm_merchant_monthly), August the cost file');
+      // 2026-12-13: every cost line from the merchant's own row: the actual cost equals cost_per_merchant in data_dev.gm_merchant_monthly
+      const ac = ENG.actual(b, Cm), ac9 = ENG.actual(ENG.baseFor(store, id, '2026-09', 'id'), ENG.costSettings(store, 'month', '2026-09'));
+      // 2026-12-19: middle mile = legs x the month's governorate rate (gm_MM_GOVERNORATE_MONTHLY) instead of the table's MM line (86,343 -> 86,155 in Oct)
+      ok(Math.abs(ac.cost.total - 1296744.34) < 1 && Math.abs(ac.cost.comp - 14690) < 1, 'Rabih Oct 2026 actual cost 1,296,744.34 (P&L table lines, middle mile from the governorate rates) and compensation 14,690, got ' + ac.cost.total.toFixed(2));
+      ok(Math.abs(ac9.cost.total - 1364483.97) < 1, 'Rabih Sep 2026 actual cost 1,364,483.97 (P&L table lines, middle mile from the governorate rates), got ' + ac9.cost.total.toFixed(2));
       ok(near(e1.gm2b - e1.cost.comp, e1.gm2) && near(e1.gm2b, e1.revenue - (e1.cost.total - e1.cost.comp)), 'GM2 before compensation - compensation = GM2');
     }
     console.log('  Rabih Oct 2026: ATO %s, zone %s / %s, extra COD %s / %s, COD fee %s', e1.ato, e6.zone, e1.zone, e6.xcod, e1.xcod, am.codfee);

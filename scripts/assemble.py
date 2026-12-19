@@ -24,6 +24,20 @@ tb, trep = mk(R('tracker.jsx'))
 import json as _json
 _lines = tb['s'].split('\n'); assert _lines[3].startswith('const DATA = __DATA__')
 _D = _json.load(open('../data/new_data_oct.json', encoding='utf-8'))
+# 2026-12-13: the VP home compares this month with the previous one. ASP and retention of the previous month come from that month's
+# scorecards (data/history/<YYYY-MM>/expected_org.json, per head, mapped to the team through that month's org_final.json).
+# Pickups of the previous month are not taken from here: the VP home adds up the merchants' own same-days and full-month pickups (ptd, prevPicked).
+def _prev_org(d):
+    y, m = int(d['asOf'][:4]), int(d['asOf'][5:7]) - 1
+    if m == 0: y, m = y - 1, 12
+    key = '%04d-%02d' % (y, m)
+    e, o = '../data/history/%s/expected_org.json' % key, '../data/history/%s/org_final.json' % key
+    if not (os.path.exists(e) and os.path.exists(o)): return None
+    E, O = _json.load(open(e)), _json.load(open(o))
+    team = {h['name']: h['team'] for h in O['heads']}
+    pick = lambda x: {'asp': x.get('asp'), 'retention': x.get('retention'), 'pickups': x.get('pickups')}
+    return {'key': key, 'vp': pick(E['vp']), 'teams': {team[n]: pick(x) for n, x in E.get('heads', {}).items() if n in team}}
+_D['prevOrg'] = _prev_org(_D)
 _ptd = _json.load(open('../data/ptd_sep1_4.json')); _td = _json.load(open('../data/td_oct1_4.json')); _asp = _json.load(open('../data/merchant_asp.json')); _dsr = _json.load(open('../data/merchant_dsr.json'))
 for _am in list(_D['ams'].values()) + list((_D.get('vpExtra') or {}).values()) + ([_D['salesExtra']] if _D.get('salesExtra') else []):   # AM portfolios, VP-only groups, sales reps' merchants outside the AM portfolios
     for _m in _am['merchants']:
@@ -167,8 +181,8 @@ infos = [
  ('<StatCard label="Stable"', "Merchants whose GR % is between -15% and +15%."),
  ('<StatCard label="Churned"', "Merchants that picked up before, with no pickups yet this month."),
  ('<StatCard label="Not activated yet"', "Merchants in the portfolio that never had a parcel picked up: no first pickup date and no pickups this year or this month. Until 6 Dec 2026 they were counted as churned."),
- ('<StatCard label="Reactivations"', "Merchants active before, with no pickup in the previous 25th-to-25th month (the 25th of two months ago to the 24th of last month) and pickups again since the 25th of last month; their numbers count from the 25th of last month. Their pickups, revenue and every other number count in the portfolio totals."),
- ('<StatCard label="New"', "Merchants with a first pickup from the 25th of last month up to the 25th of this month. Their pickups, revenue and averages count from the 25th of last month (not from the 1st), and these numbers are part of every total."),
+ ('<StatCard label="Reactivations"', "Merchants active before, with no pickup last calendar month and pickups again this month; their numbers count from the 1st. Their pickups, revenue and every other number count in the portfolio totals."),
+ ('<StatCard label="New"', "Merchants with a first pickup this calendar month. Their pickups, revenue and averages count from the 1st, and these numbers are part of every total."),
 ]
 for k, t in infos:
     trep(k, k.replace('<StatCard ', '<StatCard info="' + t.replace('"', '&quot;') + '" ', 1))
@@ -341,8 +355,14 @@ tail = ('// ---- embedded profile data (generated from mart.v_merchant_monthly_w
 
 # pricing_engine.js is plain JS (no JSX, no React) so tests/pricing.mjs can run it on its own; m11_pricing.jsx is its UI.
 # Both go after m8_lead.jsx, which defines parseViewer(), and before m4_screens.jsx, which mounts the tab and the button.
-out = tb['s'] + '\n' + hb['s'] + R('m1_prims.jsx') + R('m2_overview.jsx') + R('m5_compare.jsx') + R('m6_cm.jsx') + R('m14_customers.jsx') + R('m3_issues.jsx') + R('m7_org.jsx') + R('m8_lead.jsx') + R('m13_live.jsx') + R('pricing_engine.js') + R('m11_pricing.jsx') + R('m12_simulator.jsx') + R('m10_daily.jsx') + R('m9_auth.jsx') + R('m4_screens.jsx') + '\n' + tail
+out = tb['s'] + '\n' + hb['s'] + R('m1_prims.jsx') + R('m2_overview.jsx') + R('m5_compare.jsx') + R('m6_cm.jsx') + R('m14_customers.jsx') + R('m3_issues.jsx') + R('m7_org.jsx') + R('m8_lead.jsx') + R('m13_live.jsx') + R('m15_vp.jsx') + R('m16_person.jsx') + R('pricing_engine.js') + R('m11_pricing.jsx') + R('m12_simulator.jsx') + R('m10_daily.jsx') + R('m9_auth.jsx') + R('m4_screens.jsx') + '\n' + tail
 
+# AMs home (2026-12-19, src/m16_person.jsx): Live, Where we stand, Reports, Comparison and Actions replace the old blocks between the
+# header and the Merchant detail table (achievement bar, score cards, working days input, merchant groups, gap banner). The table is unchanged.
+_a0 = out.index('        <AchievementBar pct={analysis.thresholdDailyTarget')
+_a1 = out.index('        {/* Table */}', _a0)
+assert out.count('        <AchievementBar pct={analysis.thresholdDailyTarget') == 1 and _a1 - _a0 < 12000, 'AM home patch: block not found'
+out = out[:_a0] + '        <PersonHome kind="am" amName={amName} />\n\n' + out[_a1:]
 # the pricing gate needs to know who is signed in; the app computes it once per render
 _vk_old = '  const viewer = parseViewer(viewerKey), scope = scopeOf(viewer);'
 assert out.count(_vk_old) == 1, ('PRC_VIEWER_KEY patch: expected 1 viewer line, found', out.count(_vk_old))

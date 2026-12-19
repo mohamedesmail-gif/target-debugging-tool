@@ -167,6 +167,41 @@ plan has it off); COD fee +2.7%; ATO +15%, mostly plans whose rate card has ATO 
 (1,130,523 against 1,073,931 orders).
 Not in scope yet: Flash and Paymob revenue and cost.
 
+## Simulator changes of 2026-12-13
+
+**Cost from the P&L table, line by line.** `sql/pull_pricing_month_cost.sql` now also reads middle mile (`total_mm_cost`), sold packaging materials
+(`total_materials_cost`) and compensation (`total_compensation_cost`) per account. `scripts/build_pricing.py` (`add_month_cost`) keeps, per account
+and month, these per-order rates: first mile, last mile fixed, packaging materials (fixed + sold), middle mile, last mile variable, hub,
+communication, reverse, cash collection, compensation. Together they make the table's `cost_per_merchant`.
+- An existing merchant with a row for the selected month keeps its own cost lines, scaled with its volume (`base.tab` in `src/pricing_engine.js`).
+  Check: Rabih Ecommerce, October 2026, actual cost 1,296,932.35 and compensation 14,690.00, the same as the table (`tests/pricing.mjs`).
+- A merchant without a row, and every new merchant, uses the month's network rates (Cost assumptions tab).
+- The table has September and October 2026, so `month_cost_from` is now 2026-09. A later month uses October, and August uses the September 2026 cost file.
+- Pack totals: September 223,837,035 vs `sum(cost_per_merchant)` 223,734,837. October 239,631,647 vs 239,484,684. The 0.05% gap is about 370
+  accounts per month where `cost_per_merchant` is not the sum of its lines in the table.
+- How to refresh: run the SQL with `__FROM__` = `2026-09-01` and save the result. Then run
+  `python3 scripts/patch_pricing_pack.py --pack data/pricing_store_full.b64 --month-cost <file> --month-cost-from 2026-09`.
+
+**GM2 range.** `GM2_RANGE` has both GM2 before compensation and GM2 after compensation per band (September 2026, `sql/gm2_bands_sep2026.sql`).
+- No expected value is below 20% (`GM2_FLOOR`). A band measured lower is set to 20%. The measured value is kept in the code (`GM2_RAW`) but not shown. The table on the Cost assumptions tab has no account counts (2026-12-13).
+- Bands changed by the 20% floor:
+
+| Orders a month | Before compensation (measured) | After compensation (measured) |
+|---|---|---|
+| 10,001–16,000 | 21.49% | 19.56% → 20% |
+| 16,001–21,000 | 25.21% | 14.34% → 20% |
+| 21,001–31,000 | 17.38% → 20% | 14.89% → 20% |
+| 31,001–41,000 | 14.98% → 20% | 14.54% → 20% |
+| 41,001–60,000 | 3.14% → 20% | 1.95% → 20% |
+| 60,001+ | 9.74% → 20% | 8.30% → 20% |
+
+**What people see.**
+- Nobody sees the P&L, the cost lines or a GM2 number in the simulator, the VP included. The summary has orders, revenue and ASP, and the
+  revenue breakdown has the revenue lines only.
+- Heads and the VP also see the GM2 check. It compares the simulated GM2 after compensation % with the band's expected GM2 after
+  compensation %. Only the verdict is shown (above, in line with, slightly below, below), coloured by the tolerance on the Cost assumptions tab.
+- The Cost assumptions tab follows the month picked on the Existing merchants tab, and the New merchant tab uses that month's rates too.
+
 ## Rate card: the table replaced the pricing sheet (2026-11-29)
 - The packs no longer use the pricing Google Sheet. `pricing`, `card` and `pricing_asof` come from `mart.v_pricing_rate_card` and, for the
   origin dependent plans (Ali's copy - 3-A, LC-Waikiki, Offline, SuperJet), `dim.pricing_transit_costs`. Each pack records `pricing_source`.
@@ -208,7 +243,7 @@ different send price (sheet 50,54,61,74,74,89,107; Redshift 55,59,63,76,76,91,10
 - `sql/pull_consignee_scores.sql` reads `public.delivery_attempts_asr` (one parcel = one tracking number, delivery attempts only) and joins the consignee phone to `public.consignees_fraud_score` on digits only (the score table stores `+20…`, the attempts table `20…`).
 - A parcel's month = the month of its first `confirmed_date`. Delivered = at least one attempt with `attemptstatus = 1`.
 - Consignee score from `delivery_success_rate` (0–100): 70 or more = High, 40 to below 70 = Medium, below 40 = Bad, 0 or no score = No data.
-- `jobs/refresh_payload.py` writes `data/consignee_scores.json` (`{months, bands, p: {businessId: [[monthIdx, bandIdx, parcels, delivered], …]}}`), same window as the merchant packs. Not committed.
+- `jobs/refresh_payload.py` writes `data/consignee_scores.json` (`{months, bands, p: {businessId: [[monthIdx, bandIdx, parcels, delivered, consignees], …]}}`; consignees = distinct phones, added 2026-12-19), same window as the merchant packs. Not committed.
 - Check (1 Sep–15 Oct 2026, whole company): Sep High 2,892,665 / Medium 533,640 / Bad 169,130 / No data 136,671 parcels; the per-merchant file adds up to exactly these totals.
 
 
@@ -222,3 +257,9 @@ different send price (sheet 50,54,61,74,74,89,107; Redshift 55,59,63,76,76,91,10
 - **New merchants are measured from the 25th of last month** (`scripts/build_tracker_data.py`, `scripts/build_derived_data.py`): pickups, delivered parcels, revenue and ASP of a merchant with a first pickup in the window add the days from the 25th to the end of last month (from the daily pack, which starts on the 1st of last month). `mtd` is then "since the 25th", `mtdMonth` is this month only, `preNew` the days before the 1st, and the average per working day uses the working days since the 25th. These numbers are part of every total (pickups so far, ASP, activity analysis). The fresh sales cohort (`sql/pull_sales_cohorts.sql`, kind N) is summed from the 25th as well. A new merchant of this window is not in the retention base. The VP-only groups count a new merchant as active when it has pickups since the 25th. The portfolio overview's monthly charts stay on calendar months.
 - **Sales reps' merchants in the team leader, head and VP views**: the merchants of a scope's sales reps (new, last month's new, reactivations) are added to its lists, cards, Live and Daily analysis. Those in no AM portfolio are pulled with `sql/pull_roster_by_ids.sql` (scope `sales`, `DATA.salesExtra`); the VP sees all of them. Pickups against the monthly pickups target stay the AM portfolios only. A team with sales reps only (e.g. a sales team leader) shows its fresh-sales numbers (new merchants + reactivations) under Pickups and ASP, against its fresh target.
 - **Status filter**: the merchant detail tables of the AM and sales views filter by group (growers, droppers, stable, churned, new, reactivations).
+
+
+## Simulator changes of 2026-12-19
+- **Middle mile**: `data_dev.gm_MM_GOVERNORATE_MONTHLY` (`sql/pull_pricing_mm_governorate.sql`; `period` is UTC, read in Cairo time), kept in the cost packs as `month_cost[YYYY-MM].mm` = cost per leg per governorate (`scripts/patch_pricing_pack.py --mm data/pricing_source/mm_governorate.json`). A merchant's middle mile = its pickup and drop-off legs × the rate of the governorate for the selected month. Checked: within 0.1% of `total_mm_cost` of `data_dev.gm_merchant_monthly` (Sep and Oct 2026; Rabih Ecommerce Oct 86,155 vs 86,343).
+- **Plans to simulate**: only names ending in "Dynamic" or "V2". These 23 plans (and 3 others new in the rate card) were added to the packs from `mart.v_pricing_rate_card` (loaded 2026-12-19 03:15 UTC); no existing plan was changed or removed, so current-plan checks are unchanged. The list is in `pricing_plans_added` inside each pack.
+- **GM2 box**: green = "Change doesn't need management approval"; yellow or red = "Change needs management approval". The colour rule is unchanged (GM2 after compensation against the expected GM2 of the volume range, at least 20%, with the tolerances of the Cost assumptions tab).
