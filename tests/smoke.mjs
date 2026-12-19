@@ -492,6 +492,13 @@ setSel(entSel(), 't4'); await sleep(200); p = txt();
 { const mo = Array.from(document.querySelectorAll('[data-testid^="vp-chip-"]')).map((o) => o.textContent).join('|'); check('team leader screen: Ahmed Saleh, the VP page with his AMs and sales reps as filters', p.includes('Ahmed Saleh') && !!document.querySelector('[data-testid="tl-home"]') && ['Farha Aly Saad', 'Mayar Adel', 'Abdelrhman Salman', 'Ahmed Sayed Ahmed (sales)', 'Samia Tarek (sales)'].every((n) => mo.includes(n)), mo); }
 { const names = PAYLOAD.org.ams.filter((a) => a.tlId === 't4').map((a) => a.name); check('TL Ahmed Saleh: the Live section is above the Pickups cards', Array.from(document.querySelectorAll('h2'))[0].textContent.trim() === 'Live'); liveCheck('TL Ahmed Saleh', scopeIds(names, PAYLOAD.org.sales.filter((x) => x.tlId === 't4'), false)); }
 await standCheck(EL.t4, 'TL Ahmed Saleh'); await listCheck(EL.t4, 'TL Ahmed Saleh', scopeIds(PAYLOAD.org.ams.filter((a) => a.tlId === 't4').map((a) => a.name), PAYLOAD.org.sales.filter((x) => x.tlId === 't4'), false));
+{ // 2026-12-19: Reports and "Build your own report" on the team leader page, on the team's merchants
+  await waitFor(() => !!document.querySelector('[data-testid="team-reports"] [data-testid="ph-tile-pk"]'), 8000);
+  check('TL Ahmed Saleh: Reports section with the three reports and "Build your own report"', ['ph-rep-mtd', 'ph-rep-act', 'ph-rep-cons', 'ph-build'].every((t) => !!document.querySelector('[data-testid="team-reports"] [data-testid="' + t + '"]')));
+  click(document.querySelector('[data-testid="team-reports"] [data-testid="ph-build"]')); await sleep(60);
+  setInput(document.querySelector('[data-testid="ph-b-name"]'), 'Team weekly'); await sleep(30); click(document.querySelector('[data-testid="ph-b-save"]')); await sleep(150);
+  check('TL Ahmed Saleh: a report built on the page is added as "My report" and opens', Array.from(document.querySelectorAll('[data-testid="team-reports"] [data-testid^="ph-rep-r"]')).some((x) => x.textContent.includes('Team weekly') && x.textContent.includes('My report')));
+}
 { // a person picked in the filter: the page shows that person's numbers and a button to open their own view
   const chip = (n) => Array.from(document.querySelectorAll('[data-testid^="vp-chip-"]')).find((b) => b.textContent === n);
   click(chip('Ahmed Sayed Ahmed (sales)')); await sleep(200);

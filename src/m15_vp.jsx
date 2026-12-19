@@ -167,7 +167,7 @@ function leadHomeCtx(kind, ent) {
   const keys = mem.ams.map((a) => "am:" + a.name).concat(mem.sales.map((s) => "s:" + s.id));
   const byKey = (k) => (k.startsWith("am:") ? ORG_AM[k.slice(3)] : ORG.sales.find((s) => "s:" + s.id === k));
   return {
-    id: "tl", keys: ["all"].concat(keys), groups: ["all"], isGroup: () => false, watch: true,
+    id: "tl", entId: ent.id, keys: ["all"].concat(keys), groups: ["all"], isGroup: () => false, watch: true, reports: true,
     label: (k) => (k === "all" ? "Whole team" : (byKey(k) || {}).name + (k.startsWith("s:") ? " (sales)" : "")),
     scope: (k) => {
       if (k === "all") return { sc: orgScore("tl", ent), rows: leadScopeRows("tl", ent).rows, mem, prev: null };
@@ -455,7 +455,7 @@ function VpBody({ ctx, nav, liveKind, liveEnt, idp = "vp" }) {
   const [team, setTeam] = useState("all");
   const sel = ctx.keys.includes(team) ? team : "all";
   const go = (id) => { try { const el = document.getElementById(id); if (el && el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "start" }); } catch (e) { /* no layout in tests */ } };
-  const secs = [[idp + "-live", "Live"], [idp + "-targets", "Where we stand"], [idp + "-activity", "Merchant activity"], [idp + "-people", ctx.id === "tl" ? "My team" : "Sales & AMs"], [idp + "-newbase", "New base"]].concat(ctx.watch ? [[idp + "-watch", "Merchants to watch"]] : []);
+  const secs = [[idp + "-live", "Live"], [idp + "-targets", "Where we stand"], [idp + "-activity", "Merchant activity"], [idp + "-people", ctx.id === "tl" ? "My team" : "Sales & AMs"], [idp + "-newbase", "New base"]].concat(ctx.watch ? [[idp + "-watch", "Merchants to watch"]] : [], ctx.reports ? [[idp + "-reports", "Reports"]] : []);
   const nm = ctx.label(sel);
   return (
     <>
@@ -474,6 +474,7 @@ function VpBody({ ctx, nav, liveKind, liveEnt, idp = "vp" }) {
       <VpSection id={idp + "-people"} n={3} title={ctx.id === "tl" ? "My team" : "Sales & AMs"} sub={nm} info="Top 10 by pace against target, and every person with their status."><VpPeople ctx={ctx} team={sel} nav={nav} /></VpSection>
       <VpSection id={idp + "-newbase"} n={4} title="New base" sub={nm + " · sales month " + SALES_M.label} info={"New merchants and reactivations of the sales month " + SALES_M.label + " (" + SALES_PERIOD + "). This is the only part of the page on the sales month (25th to 24th); the rest is the calendar month."}><VpNewBase ctx={ctx} team={sel} /></VpSection>
       {ctx.watch && <VpSection id={idp + "-watch"} n={5} title="Merchants to watch" sub={nm} info={"The merchants with the biggest change in pickups this month against the same days of " + VP_PREV_NAME + "."}><VpWatch ctx={ctx} team={sel} /></VpSection>}
+      {ctx.reports && <VpSection id={idp + "-reports"} n={6} title="Reports" sub={nm + " · " + CUR_MONTH_NAME + " to date"} info="The same reports as the AMs and Sales views, on the merchants of the filter above (the whole team, or one person). Click a report to open or close it. Build your own report to keep your settings; it is saved in this browser, for you."><TeamReports ctx={ctx} team={sel} /></VpSection>}
     </>
   );
 }

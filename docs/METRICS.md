@@ -161,3 +161,5 @@ Code: `src/m16_person.jsx`. Tests: `tests/smoke.mjs` (search "2026-12-19").
 - Same page as the VP home (`VpBody` in `src/m15_vp.jsx`), with a filter: a head's team leaders (and "Directly under the head" for people with no team leader: actuals only, no target row), or a team leader's AMs and sales reps (a sales rep's pickups are new pickups of the sales month).
 - **Total portfolio** = every merchant of the view (the same merchants as Pickups). **Active merchants** = those with a pickup this month. Last month active = merchants of the same portfolio with a pickup last month.
 - **Merchants to watch**: the 10 merchants with the most pickups gained and the 10 with the most lost (this month minus the same days of last month). The VP page has no merchant lists.
+
+- **Team leader Reports** (section 6): the three AMs and Sales reports and "Build your own report", on the merchants of the filter (whole team, one AM or one sales rep), calendar month to date against the same day numbers of last month. Saved reports: browser storage, key `cp_my_reports_v1:tl:<team leader id>`.
