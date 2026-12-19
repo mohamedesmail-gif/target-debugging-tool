@@ -27,7 +27,12 @@ const CMOK = !!(STORE0.cm && String(STORE0.cm.asOf || '').slice(0, 7) === PAYLOA
 const cmCheck = (name, cond, detail) => (CMOK ? check(name, cond, detail) : check(name.replace(/:.*/, '') + ': detail not loaded for this month, the page says so (no old numbers)', txt().includes('not loaded for this month')));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const click = (el) => el.dispatchEvent(new window.Event('click', { bubbles: true }));
-const btn = (t) => Array.from(document.querySelectorAll('button')).find((b) => b.textContent.trim() === t);
+const afterDetail = (el) => { const a = document.getElementById('ph-detail'); return !a || !!(a.compareDocumentPosition(el) & 4); };
+const btn = (t) => { const L = Array.from(document.querySelectorAll('button')).filter((b) => b.textContent.trim() === t); return L.find((b) => afterDetail(b)) || L[0]; };   // the Merchant detail button first (AMs and Sales home)
+// AMs and Sales home (2026-12-19): the Merchant detail table sits after the #ph-detail anchor; Reports above it have their own buttons and tables
+const btnD = (t) => Array.from(document.querySelectorAll('button')).filter(afterDetail).find((b) => b.textContent.trim() === t);
+const allD = (q) => Array.from(document.querySelectorAll(q)).filter(afterDetail);
+const tid = (t) => ((document.querySelector('[data-testid="' + t + '"]') || {}).textContent || '');
 const txt = () => document.body.textContent;
 // a card's notes (target, share, previous period...) sit inside its info icon, not on the card: open every info icon in turn and read its tooltip
 const tips = async (root = document) => { const out = []; for (const b of Array.from(root.querySelectorAll('[aria-label="How this is calculated"]'))) { b.dispatchEvent(new window.FocusEvent('focusin', { bubbles: true })); await sleep(0); const t = b.parentElement && b.parentElement.querySelector('[role="tooltip"]'); if (t) out.push(t.textContent); b.dispatchEvent(new window.FocusEvent('focusout', { bubbles: true })); await sleep(0); } return out.join(' | '); };
@@ -96,7 +101,7 @@ const cells = Array.from(row.querySelectorAll('td')).map((c) => c.textContent.tr
   const naRows = Array.from(document.querySelectorAll('tbody tr')).filter((r) => r.textContent.includes('Not activated yet'));
   check('AM Farha: IJp9AZ0Pae1jEWTq4MdnQ has never been picked up, and the ' + nNa + ' never-picked merchants show "Not activated yet" in the table, not "Churned"', !!ex && never(ex) && naRows.length === nNa && naRows.every((r) => !r.textContent.includes('Churned')), naRows.length + ' rows');
   const tv = txt();
-  check('AM Farha: cards Churned ' + nCh + ' and Not activated yet ' + nNa + ' (never picked up merchants are not churned)', new RegExp('Churned' + nCh + '(?!\\d)').test(tv) && new RegExp('Not activated yet' + nNa + '(?!\\d)').test(tv) && tv.includes('Not activated yet (' + nNa + ')'), 'expected ' + nCh + ' / ' + nNa); }
+  check('AM Farha: status filter Churned ' + nCh + ' and Not activated yet ' + nNa + ' (never picked up merchants are not churned)', tv.includes('Not activated yet (' + nNa + ')') && tv.includes('Churned (' + nCh + ')'), 'expected ' + nCh + ' / ' + nNa); }
 click(row); await sleep(60);
 check('tracker: growth compares the same days of last month', txt().includes('Growth status vs. the same days last month'), (txt().match(/Growth status.{0,120}/) || [''])[0]);
 click(row); await sleep(30);
@@ -216,7 +221,7 @@ check('merchant view keeps its name and AM', p.includes(topName) && p.includes('
 click(btn('Back to portfolio overview')); await sleep(300);
 check('back returns to the portfolio overview', await waitFor(() => txt().includes('Who drives this portfolio')));
 click(btn('Back to Target Tracker')); await sleep(60);
-check('back returns to the tracker', txt().includes('Daily average'));
+check('back returns to the tracker', !!document.querySelector('[data-testid="ph-home"]'));
 
 // ===== merchant profile: Trend Hub
 const sel2 = entSel(); setSel(sel2, 'Farha Aly Saad'); await sleep(30);
@@ -344,8 +349,10 @@ check('VP home: a section link for each section and a team filter with All teams
   check('VP retention card: ' + tl(EL.all.retention * 100, 1) + '%, last month ' + tl(PE.retention * 100, 1) + '%', card('vp-retention').includes(tl(EL.all.retention * 100, 1) + '%') && card('vp-retention').includes(tl(PE.retention * 100, 1) + '%'), card('vp-retention'));
   const words = ['vp-pickups', 'vp-asp', 'vp-retention'].map((t) => card(t)).join(' ');
   check('VP cards hold numbers only: explanations sit in the info icons', !/should be|working days|from that month/.test(words) && document.querySelectorAll('[data-testid="vp-pickups"] [aria-label="How this is calculated"]').length === 1);
+  const VPG = ['Box', 'No segment'].filter((g) => (D.vpExtra || {})[g] && D.vpExtra[g].merchants.length);   // 2026-12-19: Box and No segment rows
+  { const rr = n0(prevFull); check('VP run rate card compares with last month full month (' + rr + ')', tid('vp-runrate').includes(rr), tid('vp-runrate')); }
   const tt = document.querySelector('[data-testid="vp-team-targets"]'), trs = tt ? Array.from(tt.querySelectorAll('tbody tr')) : [];
-  check('Where we stand: one row per team and All teams, pickups match each team\'s scorecard', trs.length === 6 && ['Key', 'Growth - Fashion', 'Startups'].every((k) => trs.some((r) => r.textContent.includes(n0(EL[k].pickups)))), trs.map((r) => r.textContent.slice(0, 40)).join(' | '));
+  check('Where we stand: one row per team and All teams, pickups match each team\'s scorecard', trs.length === 6 + VPG.length && VPG.every((g) => trs.some((r) => r.textContent.startsWith(g))) && ['Key', 'Growth - Fashion', 'Startups'].every((k) => trs.some((r) => r.textContent.includes(n0(EL[k].pickups)))), trs.map((r) => r.textContent.slice(0, 40)).join(' | '));
   // merchant activity, from the merchants' own fields
   const STOP = (() => { const d = new Date(D.asOf + 'T00:00:00Z'); let n = 0; for (;;) { if (d.getUTCDay() !== 5) { n++; if (n === 3) break; } d.setUTCDate(d.getUTCDate() - 1); } return d.toISOString().slice(0, 10); })();
   const D30 = (() => { const d = new Date(D.asOf + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() - 30); return d.toISOString().slice(0, 10); })();
@@ -359,7 +366,7 @@ check('VP home: a section link for each section and a team filter with All teams
   click(btn('Merchants')); await sleep(80);
   check('Merchant activity, Merchants: the cards and the All teams row show the merchant counts ' + Object.keys(A).map((k) => A[k][0]).join(' / '), Object.keys(A).every((k) => card('vp-act-' + k).includes(n0(A[k][0]))) && Array.from(document.querySelectorAll('[data-testid="vp-act-table"] tbody tr')).find((r) => r.textContent.startsWith('All teams')).textContent.includes(n0(A.grower[0])), Object.keys(A).map((k) => card('vp-act-' + k)).join(' | '));
   click(btn('Pickups')); await sleep(60);
-  check('Merchant activity table: no "vs yesterday" column, one row per team and All teams', !document.querySelector('[data-testid="vp-act-table"]').textContent.includes('yesterday') && document.querySelectorAll('[data-testid="vp-act-table"] tbody tr').length === 6);
+  check('Merchant activity table: no "vs yesterday" column, one row per team and All teams', !document.querySelector('[data-testid="vp-act-table"]').textContent.includes('yesterday') && document.querySelectorAll('[data-testid="vp-act-table"] tbody tr').length === 6 + VPG.length);
   // sales & AMs
   const top = document.querySelectorAll('[data-testid="vp-top10"] tbody tr');
   check('Sales & AMs: top 10 account managers by default', top.length === 10 && btn('Account managers').getAttribute('aria-pressed') === 'true');
@@ -502,9 +509,9 @@ await standCheck(EL.t4, 'TL Ahmed Saleh'); await listCheck(EL.t4, 'TL Ahmed Sale
   await pick('Farha Aly Saad');
   click(Array.from(document.querySelectorAll('button')).find((x) => x.textContent.startsWith('Open the Target Tracker for Farha Aly Saad'))); await sleep(250); p = txt();
 }
-check('the Open button leads to the Target Tracker for Farha', p.includes('Daily average') && p.includes('Farha Aly Saad'));
-check('AM tracker: ASP card = ' + XO.am_farha.asp.toFixed(1) + ' vs target ' + XO.am_farha.target.asp, p.includes('Current ASP') && p.includes(XO.am_farha.asp.toFixed(1)) && p.includes('ASP target') && p.includes(XO.am_farha.target.asp.toFixed(1)));
-check('AM tracker: retention card = ' + fixedP(XO.am_farha.retention, 1) + '% vs target >= 99.0%, marked provisional', (pT = await txtT()).includes(fixedP(XO.am_farha.retention, 1) + '%') && pT.includes('≥ 99.0%') && /provisional/.test(pT));
+check('the Open button leads to the Target Tracker for Farha', !!document.querySelector('[data-testid="ph-home"]') && p.includes('Farha Aly Saad'));
+check('AM tracker: ASP card = ' + XO.am_farha.asp.toFixed(1) + ' vs target ' + XO.am_farha.target.asp, tid('ph-asp').includes(XO.am_farha.asp.toFixed(1)) && tid('ph-asp').includes('target ' + XO.am_farha.target.asp.toFixed(1)), tid('ph-asp'));
+check('AM tracker: retention card = ' + fixedP(XO.am_farha.retention, 1) + '% vs target >= 99.0%, marked provisional', tid('ph-retention').includes(fixedP(XO.am_farha.retention, 1) + '%') && tid('ph-retention').includes('target 99.0%') && /provisional/i.test(pT = await txtT()), tid('ph-retention'));
 check('AM tracker: merchant names open the merchant profile', !!document.querySelector('button[title="Open merchant profile"]'));
 { const r = Array.from(document.querySelectorAll('tbody tr')).find((x) => x.textContent.includes('Trend Hub')); click(r); await sleep(80);
   check('merchant detail drilldown offers "View full merchant profile"', txt().includes('View full merchant profile') && txt().includes('Business ID:'));
@@ -527,7 +534,7 @@ click(btn('Sales')); await sleep(150);
   const mrows = () => Array.from(document.querySelectorAll('[data-testid="sales-table"] tbody tr')).filter((x) => x.querySelectorAll('td').length === 8);
   const ch = zin.cohortList.filter((x) => !(x[3] > 0)), nm = zin.newList.length, nr = (zin.reactList || []).length, nAll = nm + nr + ch.length;
   const hd = Array.from(document.querySelectorAll('[data-testid="sales-table"] thead th')).map((x) => x.textContent.replace(/[▲▼]/g, '').trim()).join('|');
-  check('sales view = AM layout: achievement bar, ASP + churn + current-achievement cards, merchant detail table', p.includes('Zinab Ayman') && p.includes('Pickups achievement vs. monthly target') && ['Monthly new-pickups target', 'New pickups so far', 'Daily average', 'Run rate', 'ASP target', 'Current ASP', 'Gap', 'Churn target', 'Current churn'].every((x) => p.includes(x)) && p.includes('Merchant detail'), '');
+  check('sales view = AM layout: achievement bar, ASP + churn + current-achievement cards, merchant detail table', p.includes('Zinab Ayman') && ['ph-pickups', 'ph-runrate', 'ph-asp', 'ph-churn', 'ph-rep-mtd', 'ph-actions'].every((x) => !!document.querySelector('[data-testid="' + x + '"]')) && p.includes('Comparison') && p.includes('Merchant detail'), '');
   { const t = (document.querySelector('[data-testid="sales-period"]') || {}).textContent || '';
     check('sales view runs on the sales month ' + SM.label + ' (' + SM.start + ' to ' + SM.end + ', ' + el + ' of ' + SM.wdFull + ' working days)', t.includes('sales month ' + SM.label) && t.includes(el + ' of ' + SM.wdFull + ' working days'), t); }
   check('sales view has no Daily analysis button (no last-month baseline in sales views)', !document.querySelector('[data-testid="daily-btn"]'));
@@ -550,15 +557,15 @@ click(btn('Sales')); await sleep(150);
   click(mrows()[0]); await sleep(60);
   check('clicking a sales row opens its detail (Business ID, first pickup, sales month so far)', txt().includes('Business ID:') && txt().includes('This sales month so far') && !txt().includes('Last month:'));
   { const tv = txt();
-    check('sales view cards: New, Reactivations, Churned only (no Growers, Droppers, Stable)', ['Churned', 'New', 'Reactivations'].every((x) => tv.includes(x)) && !/Growers|Droppers/.test(tv) && tv.includes('new, reactivations and churned (adds up to ' + nAll + ')')); }
-  click(btn('ASP')); await sleep(80);
-  { const t2 = txt(), hd2 = Array.from(document.querySelectorAll('thead th')).map((x) => x.textContent.replace(/[▲▼]/g, '').trim()).join('|');
+    check('sales view: ' + nAll + ' merchants (new, reactivations, churned); the old group cards are replaced by the reports', tid('sales-period').includes(nAll + ' merchants') && !tv.includes('(adds up to'), tid('sales-period')); }
+  click(btnD('ASP')); await sleep(80);
+  { const t2 = txt(), hd2 = allD('thead th').map((x) => x.textContent.replace(/[▲▼]/g, '').trim()).join('|');
     check('sales ASP view: summary cards and gap-contribution table, no change vs last month', ['Total revenues', 'Delivered parcels', 'Portfolio ASP', 'Net ASP gap'].every((x) => t2.includes(x)) && hd2.startsWith('Merchant|Parcelsdelivered|Merchant ASPEGP / parcel|Parcel Share') && hd2.includes('Merchant Group') && !hd2.includes('Change vs'), hd2);
     const allm = zin.newList.concat(zin.reactList || [], ch).filter((r) => r[4] > 0), D2 = allm.reduce((x, r) => x + r[4], 0), R2 = allm.reduce((x, r) => x + r[5], 0);
     if (allm.length) check('sales ASP view: total revenues ' + n0(R2) + ', delivered parcels ' + n0(D2) + ', portfolio ASP ' + tl(R2 / D2, 2), t2.includes(n0(R2)) && t2.includes(n0(D2)) && t2.includes(tl(R2 / D2, 2)), '');
-    const aspTr = Array.from(document.querySelectorAll('tbody tr')).filter((x) => x.querySelectorAll('td').length === 7); check('sales ASP view: one row per merchant with delivered parcels', aspTr.length === allm.length, aspTr.length + ' vs ' + allm.length); }
-  click(btn('Pickups')); await sleep(60);
-  { const nb = Array.from(document.querySelectorAll('tbody button')).find((b) => b.title === 'Open merchant profile');
+    const aspTr = allD('tbody tr').filter((x) => x.querySelectorAll('td').length === 7); check('sales ASP view: one row per merchant with delivered parcels', aspTr.length === allm.length, aspTr.length + ' vs ' + allm.length); }
+  click(btnD('Pickups')); await sleep(60);
+  { const nb = allD('tbody button').find((b) => b.title === 'Open merchant profile');
     check('sales table: merchant names open the merchant profile, like the AM view', !!nb);
     if (nb) { click(nb); await waitFor(() => /Back to the sales view/.test(txt()) && (/Sales month overview/.test(txt()) || /Could not load/.test(txt())), 8000);
       const t3 = txt();
@@ -599,19 +606,19 @@ click(btn('AMs')); await sleep(120);
 setSel(entSel(), 'Farha Aly Saad'); await sleep(80);
 check('AM table: the PMTD / avg daily / run-rate footnote is removed', !txt().includes('PMTD = the same days of last month') && !txt().includes('Run rate = MTD pickups + MTD avg daily'));
 check('AM scorecard: weights card removed', !txt().includes('Scorecard weights') && txt().includes('Retention'));
-check('achievement bar and target card say they are about PICKUPS', txt().includes('Pickups achievement vs. monthly target') && txt().includes('% of monthly target') && txt().includes('Monthly pickups target'));
+check('Where we stand: the pickups card says pickups, against the monthly target', tid('ph-pickups').startsWith('Pickups') && /of [0-9,]+ · /.test(tid('ph-pickups')), tid('ph-pickups'));
 {
   const XA = JSON.parse(fs.readFileSync(new URL('../data/expected_asp.json', import.meta.url), 'utf8'))['Farha Aly Saad'];
   const tl = (v, d) => v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
   const sg = (v, d) => (v >= 0 ? '+' : '−') + tl(Math.abs(v), d);
-  click(btn('ASP')); await sleep(150); p = txt();
-  const heads2 = Array.from(document.querySelectorAll('thead th')).map((x) => x.textContent.trim());
+  click(btnD('ASP')); await sleep(150); p = txt();
+  const heads2 = allD('thead th').map((x) => x.textContent.trim());
   const exact = ['Merchant', 'Parcels', 'Merchant ASP', 'Parcel Share', 'ASP Gap Contribution', 'Revenue Gap to Target', 'Merchant Group'];
   check('ASP table: Merchant / Parcels / Merchant ASP / Parcel Share / ASP Gap Contribution / Revenue Gap / Group, then change; no Shipping ASP or VAS ASP; ASP Deviation is gone', exact.every((h, i) => heads2[i].startsWith(h)) && heads2[7].startsWith('Change vs same days last month') && heads2.length === 8 && !heads2.some((h) => /Shipping ASP|VAS ASP/.test(h)) && !heads2.some((x) => x.includes('Deviation')), heads2.join(' | '));
-  const rowsT = Array.from(document.querySelectorAll('tbody tr')).filter((x) => x.querySelectorAll('td').length === 8).map((x) => Array.from(x.querySelectorAll('td')).map((c) => c.textContent.trim()));
+  const rowsT = allD('tbody tr').filter((x) => x.querySelectorAll('td').length === 8).map((x) => Array.from(x.querySelectorAll('td')).map((c) => c.textContent.trim()));
   check('only eligible merchants (>= 1 delivered parcel) are listed: ' + XA.nElig + ' of ' + XA.nAll, rowsT.length === XA.nElig, String(rowsT.length));
   check('sorted by ASP Gap Contribution ascending: ' + XA.rows[0].name + ' first', rowsT[0][0] === XA.rows[0].name && Number(rowsT[0][4].replace('−', '-').replace('+', '')) <= Number(rowsT[1][4].replace('−', '-').replace('+', '')), rowsT[0].join(' | '));
-  const T = XA.T, thx = XA.rows.find((r) => r.id === 'ImbeR25m9'); const r = Array.from(document.querySelectorAll('tbody tr')).find((x) => x.querySelectorAll('td').length === 8 && x.textContent.includes('Trend Hub'));
+  const T = XA.T, thx = XA.rows.find((r) => r.id === 'ImbeR25m9'); const r = allD('tbody tr').find((x) => x.querySelectorAll('td').length === 8 && x.textContent.includes('Trend Hub'));
   const cells = Array.from(r.querySelectorAll('td')).map((c) => c.textContent.trim());
   check('Trend Hub row matches the independent spec calculation (parcels, ASP, share, gap contribution, revenue gap, group)', cells[1] === n0(thx.dl) && cells[2] === tl(thx.asp, 2) && cells[3] === tl(thx.share * 100, 2) + '%' && cells[4] === sg(thx.gapc, 2) && cells[5] === sg(thx.revgap, 0) && cells[6] === thx.group, cells.slice(0, 7).join(' | '));
   const sumG = rowsT.reduce((s2, c) => s2 + Number(c[4].replace('−', '-').replace('+', '')), 0);
@@ -621,10 +628,10 @@ check('achievement bar and target card say they are about PICKUPS', txt().includ
   check('summary: merchants per Merchant Group', Object.entries(XA.counts).every(([g, n]) => p.includes(g + ': ' + n)), JSON.stringify(XA.counts));
   check('the merchants causing most of the gap are listed (first 3 names)', p.includes('Five merchants causing most of the gap') && XA.neg5.slice(0, 3).every((nme) => p.includes(nme)));
   check('business interpretation and how-to are removed; download button stays', !p.includes('Business interpretation') && !p.includes('How to read this table') && p.includes('Download table (Excel)'));
-  { const before = document.querySelectorAll('tbody tr').length; click(r); await sleep(60);
-    check('AM ASP table: clicking a row opens no details', document.querySelectorAll('tbody tr').length === before && !txt().includes('In simple words') && !txt().includes('Numbers behind it')); }
-  click(btn('Pickups')); await sleep(100);
-  check('toggle back to Pickups restores the pickup columns', Array.from(document.querySelectorAll('thead th')).some((x) => x.textContent.startsWith('MTD avg daily')));
+  { const before = allD('tbody tr').length; click(r); await sleep(60);
+    check('AM ASP table: clicking a row opens no details', allD('tbody tr').length === before && !txt().includes('In simple words') && !txt().includes('Numbers behind it')); }
+  click(btnD('Pickups')); await sleep(100);
+  check('toggle back to Pickups restores the pickup columns', allD('thead th').some((x) => x.textContent.startsWith('MTD avg daily')));
 }
 // portfolio overview: previous period in absolute numbers + placeholder tabs + automatic filters
 click(btn('Portfolio overview')); await waitFor(() => txt().includes('Filter merchants') && txt().includes('Overall overview'));
@@ -677,11 +684,11 @@ click(btn('AMs')); await sleep(150);
     const f1 = XA.rows[0];
     check(am + ': no How to read this table box', !Array.from(document.querySelectorAll('details')).some((d2) => d2.textContent.startsWith('How to read this table')));
 
-    const gcell = Array.from(document.querySelectorAll('tbody tr'))[0].querySelectorAll('td')[4];
+    const gcell = allD('tbody tr')[0].querySelectorAll('td')[4];
     check(am + ': hovering the first gap number gives the realistic framing (pulls down ' + tl2(Math.abs(f1.gapc), 3) + '; +1 EGP adds only ' + tl2(f1.share, 3) + ')', (gcell.getAttribute('title') || '').includes('Pulls the portfolio ASP ' + tl2(Math.abs(f1.gapc), 3)) && (gcell.getAttribute('title') || '').includes('Every +1 EGP on its ASP adds only ' + tl2(f1.share, 3)), gcell.getAttribute('title') || '');
-    check(am + ': column header explains it ("gap it causes")', Array.from(document.querySelectorAll('thead th')).some((x) => x.textContent.includes('ASP Gap Contribution') && x.textContent.includes('gap it causes')));
-    { const before = document.querySelectorAll('tbody tr').length; click(Array.from(document.querySelectorAll('tbody tr'))[0]); await sleep(60);
-      check(am + ': ASP rows open no details (scenario detail removed)', document.querySelectorAll('tbody tr').length === before && !txt().includes('If this merchant sends more parcels')); }
+    check(am + ': column header explains it ("gap it causes")', allD('thead th').some((x) => x.textContent.includes('ASP Gap Contribution') && x.textContent.includes('gap it causes')));
+    { const before = allD('tbody tr').length; click(allD('tbody tr')[0]); await sleep(60);
+      check(am + ': ASP rows open no details (scenario detail removed)', allD('tbody tr').length === before && !txt().includes('If this merchant sends more parcels')); }
 
   }
 }
@@ -700,21 +707,40 @@ check('ASP view has no Not-eligible section any more', !txt().includes('Not elig
     setSel(entSel(), am); await sleep(35);
     const d = DJ.ams[am], t = d.target, pk = d.merchants.reduce((x, m) => x + m.mtd, 0), daily = d.merchants.reduce((x, m) => x + m.mtdAvgDaily, 0);
     const est = pk + daily * (DJ.wdFull - DJ.wdElapsed), q0 = txt(), q = q0 + ' || ' + await tips(), req = Math.max(0, t - pk) / Math.max(1, DJ.wdFull - DJ.wdElapsed);
-    const ok = q.includes(tl3((pk / t) * 100, 1) + '% of monthly target') && q.includes(n0(pk) + ' of ' + n0(t) + ' pickups') && q.includes('Pickups so far')
-      && q.includes(tl3((pk / t) * 100, 1) + '% of the monthly target')
-      && q.includes('Run rate') && q.includes(tl3((est / t) * 100, 1) + '% of the monthly target') && !q0.includes('Estimated total')
-      && !q0.includes('Required daily avg') && !/% of Target|of pickups Target/.test(q0);
+    // 2026-12-19 (AMs home): the Pickups card holds pickups of target and the share; the Run rate card holds the run rate's share of the target
+    const run = pk + (DJ.wdElapsed ? pk / DJ.wdElapsed : 0) * (DJ.wdFull - DJ.wdElapsed), cP = tid('ph-pickups'), cR = tid('ph-runrate');
+    const ok = !t ? cP.includes('no target') : cP.includes(n0(pk) + 'of ' + n0(t) + ' · ' + tl3((pk / t) * 100, 1) + '%') && cR.includes('Of monthly target' + tl3((run / t) * 100, 1) + '%') && !q0.includes('Estimated total') && !q0.includes('Required daily avg') && !/% of Target|of pickups Target/.test(q0);
     looked++; if (!ok) bad.push(am);
   }
   check('all ' + looked + ' AMs: the bar, the "Pickups so far" card and the run rate all use the monthly target of the sheet and agree', bad.length === 0, bad.slice(0, 5).join(', '));
   setSel(entSel(), 'Doha Ahmed'); await sleep(60);
   { const d = DJ.ams['Doha Ahmed'], pk = d.merchants.reduce((x, m) => x + m.mtd, 0);
-    check('Doha Ahmed: ' + n0(pk) + ' pickups = ' + tl3(pk / d.target * 100, 1) + '% of the monthly target ' + n0(d.target) + ' on the bar and in the card: one number, not two', txt().includes(tl3(pk / d.target * 100, 1) + '% of monthly target') && txt().includes(tl3(pk / d.target * 100, 1) + '% of the monthly target') && !/% of Target/.test(txt())); }
+    check('Doha Ahmed: ' + n0(pk) + ' pickups = ' + tl3(pk / d.target * 100, 1) + '% of the monthly target ' + n0(d.target) + ' in the Pickups card: one number, not two', tid('ph-pickups').includes(tl3(pk / d.target * 100, 1) + '%') && !/% of Target/.test(txt()), tid('ph-pickups')); }
   { const hs = Array.from(document.querySelectorAll('h2')).map((x) => x.textContent.trim());
     const ix = (t) => hs.findIndex((x) => x.startsWith(t));
-    check('AM tracker: the cards come in three sections, Pickups then ASP then Retention, with no separate achievement card', ix('Pickups') >= 0 && ix('Pickups') < ix('ASP') && ix('ASP') < ix('Retention') && !txt().includes('Current total achievement'), hs.join('|')); }
+    check('AM home: sections Live, Where we stand, Reports, Comparison, Actions, then Merchant detail; Pickups, Run rate, ASP, Retention cards', ix('Live') === 0 && ix('1 · Where we stand') > 0 && ix('2 · Reports') > ix('1 · Where we stand') && ix('3 · Comparison') > ix('2 · Reports') && ix('4 · Actions') > ix('3 · Comparison') && ['ph-pickups', 'ph-runrate', 'ph-asp', 'ph-retention'].every((x) => !!document.querySelector('[data-testid="' + x + '"]')) && !txt().includes('Current total achievement'), hs.join('|')); }
+  // Reports (2026-12-19): independent sums from the daily packs of the store (field 3 = pickups, 4 = delivered, 5 = revenue), Doha Ahmed, this month to date
+  { const ids = DJ.ams['Doha Ahmed'] ? PAYLOAD.data.ams['Doha Ahmed'].merchants.map((m) => m.id) : [], D = PAYLOAD.data;
+    const start = Math.round((Date.parse(D.asOf.slice(0, 7) + '-01') - Date.parse(D.monthKeys.length ? (() => { const y = +D.asOf.slice(0, 4), mo = +D.asOf.slice(5, 7) - 1; return mo ? y + '-' + String(mo).padStart(2, '0') + '-01' : (y - 1) + '-12-01'; })() : D.asOf)) / 864e5);
+    const last = start + Number(D.asOf.slice(8, 10)) - 1, sum = (f, a, b) => ids.reduce((x, id) => { const e = STORE0.p[id]; if (!e) return x; return x + e[1].split(';').slice(a, b + 1).reduce((y, d) => y + (Number(d.split(',')[f]) || 0), 0); }, 0);
+    const pk = sum(3, start, last), asp = sum(5, start, last) / sum(4, start, last);
+    await waitFor(() => !!document.querySelector('[data-testid="ph-tile-pk"]'), 8000);
+    check('Reports, Total portfolio MTD (open by default): pickups ' + n0(pk) + ' and ASP ' + tl3(asp, 1) + ' = the sum of the daily packs', tid('ph-tile-pk').includes(n0(pk)) && tid('ph-tile-asp').includes(tl3(asp, 1)), tid('ph-tile-pk') + ' | ' + tid('ph-tile-asp'));
+    click(document.querySelector('[data-testid="ph-mtd-level-m"]')); click(document.querySelector('[data-testid="ph-mtd-period-d"]')); await sleep(80);
+    const ths = Array.from(document.querySelectorAll('[data-testid="ph-mtd-pivot"] thead th')).map((x) => x.textContent);
+    check('Reports, merchant level, daily: the days are columns (' + (last - start + 1) + ' days + Merchant, Measure, total)', ths.length === last - start + 4, ths.length + '');
+    click(document.querySelector('[data-testid="ph-mtd-period-w"]')); await sleep(60);
+    check('Reports, merchant level, weekly: the weeks are columns', document.querySelectorAll('[data-testid="ph-mtd-pivot"] thead th').length === Math.ceil((last - start + 1) / 7) + 3);
+    click(document.querySelector('[data-testid="ph-expand-all"]')); await sleep(80);
+    click(document.querySelector('[data-testid="ph-act-grp-dropper"]')); await sleep(60);
+    check('Merchant activity: the status filter keeps one group', Array.from(document.querySelectorAll('[data-testid^="ph-tile-"]')).filter((x) => /Droppers|Growers/.test(x.textContent)).map((x) => x.textContent).join().includes('Droppers') && !document.querySelector('[data-testid="ph-tile-grower"]'));
+    const CU = PAYLOAD.consignee, mi = CU.months.length - 1, cp = ids.reduce((x, id) => x + (CU.p[id] || []).filter((e) => e[0] === mi).reduce((y, e) => y + e[2], 0), 0), cc = ids.reduce((x, id) => x + (CU.p[id] || []).filter((e) => e[0] === mi).reduce((y, e) => y + (e[4] || 0), 0), 0);
+    check('Consignee score: Red, Yellow, Green, No history rows and a total of ' + n0(cp) + ' orders and ' + n0(cc) + ' consignees', ['Red', 'Yellow', 'Green', 'No history'].every((c) => !!document.querySelector('[data-testid="ph-cons-' + c + '"]')) && Array.from(document.querySelectorAll('[data-testid="ph-cons-table"] tbody tr')).pop().textContent.includes(n0(cp)) && Array.from(document.querySelectorAll('[data-testid="ph-cons-table"] tbody tr')).pop().textContent.includes(n0(cc)), tid('ph-cons-table'));
+    click(document.querySelector('[data-testid="ph-cmp-type-sw"]')); await sleep(60);
+    check('Comparison: a day against the same day last week, all measures', document.querySelectorAll('[data-testid="ph-cmp-table"] tbody tr').length === 8 && document.getElementById('ph-compare').textContent.includes('same day last week'));
+    check('Actions: coming soon', tid('ph-actions').includes('Coming soon')); }
   check('AM tracker: no literal \\u escape sequences on screen', !/\\u[0-9a-fA-F]{4}/.test(txt()));
-check('Monthly target card shows the sheet target; no card or sentence about a separate Target', txt().includes('Monthly pickups target') && !txt().includes('(from the targets sheet)') && !txt().includes('to reach Target'));
+check('Pickups card shows the sheet target; no card or sentence about a separate Target', /of [0-9,]+ · /.test(tid('ph-pickups')) && !txt().includes('(from the targets sheet)') && !txt().includes('to reach Target'));
   // sales reps: new pickups card = actual / target as given
   click(btn('Sales')); await sleep(150);
   let badS = [], nS = 0;
@@ -722,8 +748,8 @@ check('Monthly target card shows the sheet target; no card or sentence about a s
     setSel(entSel(), sid); await sleep(35);
     const sl = OJ.sales.find((x) => x.id === sid), q = txt() + ' || ' + await tips(), T = sl.t.newPickups, pc = T ? tl3((sl.a.newPicked / T) * 100, 1) : null;
     // a sales rep with no row in the targets table for the month shows 'no target' (no made-up percentage)
-    const tOk = T ? q.includes(pc + '% of monthly target') && q.includes(n0(sl.a.newPicked) + ' of ' + n0(T) + ' new pickups') && q.includes(pc + '% of the monthly target') : q.includes('no target') && !/NaN|Infinity/.test(q);
-    nS++; if (!(tOk && q.includes('New pickups so far') && Array.from(document.querySelectorAll('[data-testid="sales-table"] tbody tr')).filter((x) => x.querySelectorAll('td').length === 8).length === sl.a.newMerchants + sl.a.cohortChurned + (sl.reactList || []).length)) badS.push(sl.name);
+    const tOk = T ? tid('ph-pickups').includes(n0(sl.a.newPicked) + 'of ' + n0(T) + ' · ' + pc + '%') : tid('ph-pickups').includes('no target') && !/NaN|Infinity/.test(q);
+    nS++; if (!(tOk && tid('ph-pickups').startsWith('New pickups') && Array.from(document.querySelectorAll('[data-testid="sales-table"] tbody tr')).filter((x) => x.querySelectorAll('td').length === 8).length === sl.a.newMerchants + sl.a.cohortChurned + (sl.reactList || []).length)) badS.push(sl.name);
   }
   check('all ' + nS + ' sales reps: the bar and the current-achievement card show new pickups (new merchants + reactivations) and % of the monthly target, and the table lists every new, reactivated and churned merchant of the sales month', badS.length === 0, badS.slice(0, 5).join(', '));
 }

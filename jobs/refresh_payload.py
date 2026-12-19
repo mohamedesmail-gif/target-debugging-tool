@@ -73,9 +73,9 @@ if __name__ == '__main__':
     roster = {r[0] for r in json.load(open(DATA / 'roster_rows.json'))}
     cs = run(conn, render('pull_consignee_scores.sql', **{'from': str(prev0), 'to': str(asof)}))
     bands = ['High', 'Medium', 'Bad', 'No data']; months = sorted({r[1] for r in cs}); csp = {}
-    for bid, mo, band, n_p, n_d in cs:
-        if bid in roster: csp.setdefault(bid, []).append([months.index(mo), bands.index(band), int(n_p or 0), int(n_d or 0)])
-    json.dump({'months': months, 'bands': bands, 'p': csp}, open(DATA / 'consignee_scores.json', 'w'), separators=(',', ':'))
+    for bid, mo, band, n_p, n_d, n_c in cs:   # n_c = distinct consignee phones (AMs and Sales reports, from 2026-12-19)
+        if bid in roster: csp.setdefault(bid, []).append([months.index(mo), bands.index(band), int(n_p or 0), int(n_d or 0), int(n_c or 0)])
+    json.dump({'months': months, 'bands': bands, 'p': csp, 'cols': ['monthIdx', 'bandIdx', 'parcels', 'delivered', 'consignees']}, open(DATA / 'consignee_scores.json', 'w'), separators=(',', ':'))
     # business lookup for the 'Check a business' search box of the sales view: every business of public.businesses (id, name, website,
     # last pickup day, assigned or not) -> dist/biz_lookup.json, fetched by the app on the first search (uploaded next to payload.json below)
     bq = (SQL / 'pull_business_lookup.sql').read_text(encoding='utf-8').replace('__PER__', '900').replace('__B0__', '0').replace('__B1__', '1000000')

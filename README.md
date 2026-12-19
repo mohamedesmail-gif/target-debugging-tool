@@ -51,6 +51,19 @@ The app has no embedded data: `docs/DATA_SOURCES.md` lists every data point and 
 ## Live section (new)
 Every view starts with a Live block (parcels created and picked up today, from `fact.deliveries_live`), above the targets. Feed: `jobs/refresh_live.py` writes `live.json` every minute; the page reads it. Details and rules: `docs/LIVE.md`.
 
+## Latest changes (Dec 19)
+- **VP view fixes** (`src/m15_vp.jsx`, `src/theme.js`):
+  - No sideways scroll. A table too wide for the screen shows each row as a small card, with the column name above each value.
+  - The first column of any table that still scrolls (phone) has a solid background, so numbers no longer show through the names.
+  - New Run rate card: run rate against last month's full month and against the target. The team table has a run rate column.
+  - Box and No segment are two more team filters (actuals only: no targets, AMs or sales reps).
+- **AMs and Sales views rebuilt** (`src/m16_person.jsx`) in this order: Live, 1 Where we stand, 2 Reports, 3 Comparison, 4 Actions (coming soon), then the Merchant detail table, unchanged.
+  - Reports: Total portfolio MTD (open by default), Merchant activity analysis (with a status filter), Overall consignee score. Daily, weekly or to date; total or merchant level. At merchant level the days or weeks are columns. Every report downloads as Excel. People can build their own reports (kept in their browser).
+  - Comparison: any report measure, day vs day, day vs the same day last week, week vs week, month vs month; total or merchant level.
+  - Rules and sources: `docs/METRICS.md`, "AMs and Sales home (2026-12-19)".
+- **Consignee scores** now carry the number of consignees per merchant, month and colour (`sql/pull_consignee_scores.sql`).
+- **Heads and team leaders**: a design proposal only (design canvas, page "Heads & team leaders"). Not built.
+
 ## Latest changes (Dec 13)
 - **VP view rebuilt** (`src/m15_vp.jsx`) as one page in this order: Live (as before), 1 Where we stand, 2 Merchant activity, 3 Sales & AMs, 4 New base.
   - One team filter drives sections 1 to 4. It works on phones and on the web.

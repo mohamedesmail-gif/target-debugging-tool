@@ -243,7 +243,7 @@ different send price (sheet 50,54,61,74,74,89,107; Redshift 55,59,63,76,76,91,10
 - `sql/pull_consignee_scores.sql` reads `public.delivery_attempts_asr` (one parcel = one tracking number, delivery attempts only) and joins the consignee phone to `public.consignees_fraud_score` on digits only (the score table stores `+20…`, the attempts table `20…`).
 - A parcel's month = the month of its first `confirmed_date`. Delivered = at least one attempt with `attemptstatus = 1`.
 - Consignee score from `delivery_success_rate` (0–100): 70 or more = High, 40 to below 70 = Medium, below 40 = Bad, 0 or no score = No data.
-- `jobs/refresh_payload.py` writes `data/consignee_scores.json` (`{months, bands, p: {businessId: [[monthIdx, bandIdx, parcels, delivered], …]}}`), same window as the merchant packs. Not committed.
+- `jobs/refresh_payload.py` writes `data/consignee_scores.json` (`{months, bands, p: {businessId: [[monthIdx, bandIdx, parcels, delivered, consignees], …]}}`; consignees = distinct phones, added 2026-12-19), same window as the merchant packs. Not committed.
 - Check (1 Sep–15 Oct 2026, whole company): Sep High 2,892,665 / Medium 533,640 / Bad 169,130 / No data 136,671 parcels; the per-merchant file adds up to exactly these totals.
 
 

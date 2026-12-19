@@ -6,7 +6,12 @@
 // Data: the same scorecards as before (orgScore, leadScopeRows in m7_org.jsx / m8_lead.jsx), the merchants' own fields (mtd, ptd = the same
 // days of last month, prevPicked, monthly, lastActivity, standing), DATA.prevOrg (scripts/assemble.py: last month's ASP and retention).
 // ============================================================================
-const VP_TEAMS = ["Key", "Growth - Fashion", "Growth - Cosmatics", "Growth - General Trade", "Startups"].filter((t) => LEAD_HEAD_BY_TEAM[t]);
+const VP_TEAMS5 = ["Key", "Growth - Fashion", "Growth - Cosmatics", "Growth - General Trade", "Startups"].filter((t) => LEAD_HEAD_BY_TEAM[t]);
+// 2026-12-19: Box and No segment as two more filters (VP-only groups of merchants outside the five teams, with pickups this month).
+// They have no targets and no AMs or sales reps, so their cards show actuals only and sections 3 and 4 have nothing for them.
+const VP_GROUPS = ["Box", "No segment"].filter((g) => LEAD_EXTRA_ROWS.some((r) => r.seg === g));
+const VP_TEAMS = VP_TEAMS5.concat(VP_GROUPS);
+const vpIsGroup = (t) => VP_GROUPS.includes(t);
 const VP_TEAM_LABEL = (t) => (t === "all" ? "All teams" : LEAD_TAB_LABEL[t] || t);
 const VP_PACE = DATA.wdFull ? DATA.wdElapsed / DATA.wdFull : 1;   // share of the month's working days gone
 const VP_PREV = DATA.prevOrg || null;
@@ -18,6 +23,11 @@ const vpPct = (v, d = 1) => (v == null || Number.isNaN(v) ? "—" : fmt(v * 100,
 // ---- the merchants and scorecard of a team ("all" = the VP's every merchant) ----
 function vpScope(team) {
   if (team === "all") return { sc: orgScore("vp", LEAD_VP_ENT), rows: leadScopeRows("vp", LEAD_VP_ENT).rows, mem: orgMembers("vp", LEAD_VP_ENT), prev: VP_PREV && VP_PREV.vp };
+  if (vpIsGroup(team)) {
+    const rows = LEAD_EXTRA_ROWS.filter((r) => r.seg === team), pk = rows.reduce((x, m) => x + (m.mtd || 0), 0);
+    const R = rows.reduce((x, m) => x + (m.rev || 0), 0), D = rows.reduce((x, m) => x + (m.dl || 0), 0);
+    return { group: true, sc: { pickups: { actual: pk, target: 0 }, asp: { actual: D ? R / D : null, target: null }, retention: null }, rows, mem: { ams: [], sales: [] }, prev: null };
+  }
   const h = LEAD_HEAD_BY_TEAM[team];
   return { sc: orgScore("head", h), rows: leadScopeRows("head", h).rows, mem: orgMembers("head", h), prev: VP_PREV && VP_PREV.teams && VP_PREV.teams[team] };
 }
@@ -99,10 +109,35 @@ function VpSeg({ value, options, onChange, label }) {
 const VP_FACTS = { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(112px, 1fr))", gap: "8px 12px", borderTop: `1px solid ${COLORS.panelBorder}`, paddingTop: 10 };
 const VP_TH = { padding: "9px 12px", textAlign: "right", fontSize: 11.5, color: COLORS.textMuted, fontWeight: 600, whiteSpace: "nowrap", background: COLORS.card, borderBottom: `1px solid ${COLORS.panelBorder}` };
 const VP_TD = { padding: "9px 12px", textAlign: "right", whiteSpace: "nowrap", borderTop: `1px solid ${COLORS.panelBorder}` };
+// 2026-12-19: no sideways scroll. When the box is narrower than the table needs (minWidth), each row shows as a small card with the
+// column name above each value (CSS .tt-cards in src/theme.js). The column names are copied onto the cells after each render.
+function useNarrow(ref, min) {
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return undefined;
+    const check = (w) => { if (w > 0) setNarrow(w < min); };
+    check(el.clientWidth);
+    if (typeof ResizeObserver === "undefined") return undefined;
+    const ro = new ResizeObserver((e) => check(e[0].contentRect.width));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [min]);
+  return narrow;
+}
+function useCellLabels(ref, head) {
+  useEffect(() => {
+    const t = ref.current && ref.current.querySelector("table");
+    if (!t || !t.tBodies[0]) return;
+    Array.from(t.tBodies[0].rows).forEach((r) => Array.from(r.cells).forEach((c, i) => { if (typeof head[i] === "string") c.setAttribute("data-label", head[i]); }));
+  });
+}
 function VpTable({ head, children, testid, minWidth = 720 }) {
+  const ref = useRef(null), narrow = useNarrow(ref, minWidth);
+  useCellLabels(ref, head);
   return (
-    <div className="tt-scroll-x" data-tt="scroll" style={{ ...UI.table, overflowX: "auto" }}>
-      <table data-testid={testid} style={{ width: "100%", minWidth, borderCollapse: "collapse", fontSize: 12.5 }}>
+    <div ref={ref} className={narrow ? "tt-cards" : undefined} data-layout={narrow ? "cards" : "table"} style={{ ...UI.table }}>
+      <table data-testid={testid} style={{ width: "100%", minWidth: narrow ? 0 : minWidth, borderCollapse: "collapse", fontSize: 12.5 }}>
         <thead><tr>{head.map((h, i) => <th key={i} scope="col" style={{ ...VP_TH, textAlign: i === 0 ? "left" : VP_TH.textAlign }}>{h}</th>)}</tr></thead>
         <tbody>{children}</tbody>
       </table>
@@ -110,6 +145,7 @@ function VpTable({ head, children, testid, minWidth = 720 }) {
   );
 }
 const vpStatus = (actual, target) => leadStanding(actual, target, 1, false);
+const vpRun = (actual) => (DATA.wdElapsed ? actual + (actual / DATA.wdElapsed) * Math.max(0, DATA.wdFull - DATA.wdElapsed) : actual);   // pickups so far + average per working day x working days left
 const vpStatusChip = (st) => (st ? <VpChip text={st.status} good={st.status === "Achieved" || st.status === "On track"} warn={st.status === "At risk"} /> : null);
 
 // ---- 1 · Where we stand ----
@@ -118,12 +154,12 @@ function VpTargets({ team, onTeam }) {
   const all = useMemo(() => ["all"].concat(VP_TEAMS).map((t) => ({ t, ...vpScope(t) })), []);
   const p = S.sc.pickups, a = S.sc.asp, r = S.sc.retention;
   const ptd = S.rows.reduce((x, m) => x + (m.ptd || 0), 0), prevFull = S.rows.reduce((x, m) => x + (m.prevPicked || 0), 0);
-  const st = vpStatus(p.actual, p.target), ach = p.target ? p.actual / p.target : null;
+  const st = vpStatus(p.actual, p.target), ach = p.target ? p.actual / p.target : null, run = vpRun(p.actual);
   const pa = S.prev && S.prev.asp, pr = S.prev && S.prev.retention;
   const tone = (d) => (d == null ? undefined : d >= 0 ? COLORS.teal : COLORS.coral);
   return (
     <>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 290px), 1fr))", gap: 12, marginBottom: 12 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 250px), 1fr))", gap: 12, marginBottom: 12 }}>
         <VpCard testid="vp-pickups" label="Pickups" chip={vpStatusChip(st)} value={fmt(p.actual)} unit={p.target ? "of " + fmt(p.target) + " · " + vpPct(ach) : "no target"}
           info={"Pickups so far this month over every merchant of the view (AM portfolios, sales reps' merchants" + (team === "all" ? ", and for the VP Box, no segment and other segments" : "") + "), against the monthly target. The black line on the bar is where the month should be today (" + DATA.wdElapsed + " of " + DATA.wdFull + " working days). " + LEAD_INFO.status + " " + VP_PREV_NAME + ", same days: the same merchants' pickups in the same days of " + VP_PREV_NAME + ". " + VP_PREV_NAME + ", full month: their pickups in all of " + VP_PREV_NAME + "."}>
           {p.target ? (
@@ -135,7 +171,14 @@ function VpTargets({ team, onTeam }) {
             <VpFact label={VP_PREV_NAME + ", same days"} value={fmt(ptd)} />
             <VpFact label="Change" value={vpSign(p.actual - ptd) + (ptd ? " (" + vpSign(((p.actual / ptd) - 1) * 100, 1) + "%)" : "")} tone={tone(p.actual - ptd)} />
             <VpFact label={VP_PREV_NAME + ", full month"} value={fmt(prevFull)} />
-            {st && DATA.wdElapsed < DATA.wdFull ? <VpFact label="Run rate" value={fmt(st.projected, 0) + " (" + vpPct(st.projPct, 0) + ")"} /> : null}
+          </div>
+        </VpCard>
+        <VpCard testid="vp-runrate" label="Run rate" chip={prevFull ? <VpChip text={run >= prevFull ? "Above " + VP_PREV_NAME : "Below " + VP_PREV_NAME} good={run >= prevFull} /> : null} value={fmt(run, 0)} unit={"vs " + fmt(prevFull) + " in " + VP_PREV_NAME}
+          info={"Run rate = pickups so far + average pickups per working day so far × working days left (" + Math.max(0, DATA.wdFull - DATA.wdElapsed) + " of " + DATA.wdFull + "). It is where the month ends at today's pace. Compared with the same merchants' pickups in all of " + VP_PREV_NAME + " (full month). Equal to pickups so far once the month is over."}>
+          <div style={VP_FACTS}>
+            <VpFact label={VP_PREV_NAME + ", full month"} value={fmt(prevFull)} />
+            <VpFact label="Change" value={prevFull ? vpSign(run - prevFull) + " (" + vpSign((run / prevFull - 1) * 100, 1) + "%)" : "—"} tone={prevFull ? tone(run - prevFull) : undefined} />
+            <VpFact label="Of monthly target" value={p.target ? vpPct(run / p.target, 1) : "no target"} />
           </div>
         </VpCard>
         <VpCard testid="vp-asp" label="ASP" chip={a.target && a.actual != null ? <VpChip text={a.actual >= a.target ? "Above target" : "Below target"} good={a.actual >= a.target} /> : null} value={a.actual == null ? "—" : fmt(a.actual, 1)} unit={a.target ? "target " + fmt(a.target, 1) : "no target"}
@@ -155,9 +198,10 @@ function VpTargets({ team, onTeam }) {
           </div>
         </VpCard>
       </div>
-      <VpTable testid="vp-team-targets" head={["Team", "Pickups so far", "Of target", VP_PREV_NAME + ", same days", "Change", "ASP vs target", "Retention vs target"]}>
+      <VpTable testid="vp-team-targets" head={["Team", "Pickups so far", "Of target", VP_PREV_NAME + ", same days", "Change", "Run rate vs " + VP_PREV_NAME + " full month", "ASP vs target", "Retention vs target"]} minWidth={900}>
         {all.map((x) => {
           const pp = x.sc.pickups, aa = x.sc.asp, rr = x.sc.retention, s2 = vpStatus(pp.actual, pp.target), pt = x.rows.reduce((q, m) => q + (m.ptd || 0), 0);
+          const pf = x.rows.reduce((q, m) => q + (m.prevPicked || 0), 0), rn = vpRun(pp.actual);
           const sel = x.t === team;
           return (
             <tr key={x.t} style={{ background: sel ? COLORS.slateDim : undefined }}>
@@ -166,6 +210,7 @@ function VpTargets({ team, onTeam }) {
               <td style={VP_TD}>{pp.target ? <span style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>{vpPct(pp.actual / pp.target)}{vpStatusChip(s2)}</span> : "—"}</td>
               <td style={{ ...VP_TD, color: COLORS.textMuted }}>{fmt(pt)}</td>
               <td style={{ ...VP_TD, fontWeight: 600, color: tone(pp.actual - pt) }}>{pt ? vpSign(((pp.actual / pt) - 1) * 100, 1) + "%" : "—"}</td>
+              <td style={{ ...VP_TD, color: pf ? tone(rn - pf) : undefined }}>{fmt(rn, 0)}{pf ? " (" + vpSign((rn / pf - 1) * 100, 1) + "%)" : ""}</td>
               <td style={{ ...VP_TD, color: aa.target && aa.actual != null ? tone(aa.actual - aa.target) : undefined }}>{aa.actual == null ? "—" : fmt(aa.actual, 1) + (aa.target ? " (" + vpSign(aa.actual - aa.target, 1) + ")" : "")}</td>
               <td style={{ ...VP_TD, color: rr && rr.target != null ? tone(rr.actual - rr.target) : undefined }}>{rr ? vpPct(rr.actual) + (rr.target != null ? " (" + vpSign((rr.actual - rr.target) * 100, 1) + ")" : "") : "—"}</td>
             </tr>);
@@ -218,6 +263,10 @@ function vpPeople(kind) {
   });
 }
 function VpPeople({ team, nav }) {
+  if (vpIsGroup(team)) return <VpGroupNote team={team} what="account managers or sales reps" />;
+  return <VpPeopleBody team={team} nav={nav} />;
+}
+function VpPeopleBody({ team, nav }) {
   const [kind, setKind] = useState("am");
   const [open, setOpen] = useState({});
   const P = useMemo(() => ({ am: vpPeople("am"), sales: vpPeople("sales") }), []);
@@ -250,7 +299,7 @@ function VpPeople({ team, nav }) {
         <div style={{ flex: "1 1 400px", minWidth: 0 }}>
           <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 8, display: "flex", alignItems: "center" }}>{isAm ? "All AMs" : "All sales reps"} by team<InfoTip text="Click a team to open it: each person's pace sits under their status (on track includes achieved; at risk = run rate within 10% below the target; behind = further below)." /></div>
           <VpTable testid="vp-people-teams" minWidth={340} head={["Team", "On track", "At risk", "Behind"]}>
-            {VP_TEAMS.map((t) => {
+            {VP_TEAMS5.map((t) => {
               const L = list.filter((x) => x.team === t).sort((a, b) => (b.pace || 0) - (a.pace || 0)), o = !!open[t], cnt = (g) => L.filter((x) => grp(x.st) === g).length;
               return (
                 <React.Fragment key={t}>
@@ -291,9 +340,16 @@ function vpNewBase(team) {
   const contrib = aspAll != null && aspWithout != null ? aspAll - aspWithout : null;
   return { ...z, asp: z.dlv ? z.rev / z.dlv : null, aspT: z.aspW ? z.aspWT / z.aspW : null, share: total ? z.picked / total : null, total, aspAll, contrib, contribPct: contrib != null && aspWithout ? contrib / aspWithout : null };
 }
+function VpGroupNote({ team, what }) {
+  return <div data-testid="vp-group-note" style={{ ...UI.tile, color: COLORS.textMuted, fontSize: 13 }}>{team} has no {what}: its merchants sit outside the five teams. Pick another team, or All teams.</div>;
+}
 function VpNewBase({ team }) {
+  if (vpIsGroup(team)) return <VpGroupNote team={team} what="sales reps, so no new base" />;
+  return <VpNewBaseBody team={team} />;
+}
+function VpNewBaseBody({ team }) {
   const N = useMemo(() => vpNewBase(team), [team]);
-  const all = useMemo(() => ["all"].concat(VP_TEAMS).map((t) => ({ t, x: vpNewBase(t) })), []);
+  const all = useMemo(() => ["all"].concat(VP_TEAMS5).map((t) => ({ t, x: vpNewBase(t) })), []);
   const salesPace = SALES_M.wdFull ? SALES_M.wdElapsed / SALES_M.wdFull : 1;
   const achTone = (x) => (!x.target ? undefined : x.picked / x.target >= salesPace ? COLORS.teal : x.picked / x.target >= 0.9 * salesPace ? COLORS.amber : COLORS.coral);
   const t = (v) => (v == null ? undefined : v >= 0 ? COLORS.teal : COLORS.coral);
@@ -334,12 +390,12 @@ function VpHome({ nav }) {
       <div data-testid="vp-home">
         <div style={{ ...UI.eyebrow, marginBottom: 6 }}>{DATA.month} · data to {NEW_DM(DATA.asOf)}</div>
         <h1 style={{ ...UI.title, margin: "0 0 12px", display: "flex", alignItems: "center" }}>{ORG.vp.name}<InfoTip text={"VP home: the company at a glance. " + ORG.heads.length + " teams, " + ORG.tls.length + " team leaders, " + ORG.ams.length + " AMs and " + ORG.sales.length + " sales reps. " + DATA.wdElapsed + " of " + DATA.wdFull + " working days gone. No merchant lists here: the Heads, Team leaders, Sales and AMs views have them."} /></h1>
-        <nav aria-label="Sections" className="tt-scroll-x" data-tt="scroll" style={{ display: "flex", gap: 6, whiteSpace: "nowrap", paddingBottom: 6, marginBottom: 16 }}>
+        <nav aria-label="Sections" style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 16 }}>
           {VP_SECTIONS.map(([id, l], i) => <button key={id} data-testid={"vp-go-" + id} onClick={() => go(id)} style={{ ...UI.pill(false), flex: "0 0 auto" }}>{i ? i + " · " : ""}{l}</button>)}
         </nav>
         <VpSection id="vp-live" title="Live" info="Every business in the live table, all teams. Not filtered by the team filter."><LiveSection kind="vp" ent={LEAD_VP_ENT} /></VpSection>
-        <div role="group" aria-label="Team" className="tt-scroll-x" data-tt="scroll" style={{ display: "flex", alignItems: "center", gap: 6, whiteSpace: "nowrap", padding: "10px 12px", marginBottom: 20, background: COLORS.card, border: `1px solid ${COLORS.panelBorder}`, borderRadius: THEME.radius.tile }}>
-          <span style={{ ...UI.label, marginRight: 4, display: "inline-flex", alignItems: "center" }}>Team<InfoTip text="Filters sections 1 to 4. All teams also counts merchants outside the five teams (Box, no segment, other segments). Live always shows every business." /></span>
+        <div role="group" aria-label="Team" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, padding: "10px 12px", marginBottom: 20, background: COLORS.card, border: `1px solid ${COLORS.panelBorder}`, borderRadius: THEME.radius.tile }}>
+          <span style={{ ...UI.label, marginRight: 4, display: "inline-flex", alignItems: "center" }}>Team<InfoTip text="Filters sections 1 to 4. All teams also counts merchants outside the five teams (Box, no segment, other segments). Box and No segment: merchants of those groups with pickups this month; they have no targets, AMs or sales reps. Live always shows every business." /></span>
           {["all"].concat(VP_TEAMS).map((t) => <button key={t} data-testid={"vp-chip-" + t} aria-pressed={team === t} onClick={() => setTeam(t)} style={{ ...UI.pill(team === t), flex: "0 0 auto" }}>{VP_TEAM_LABEL(t)}</button>)}
         </div>
         <VpSection id="vp-targets" n={1} title="Where we stand" sub={VP_TEAM_LABEL(team)} info={"Against the monthly targets and against " + VP_PREV_NAME + ". Click a team in the table to filter the page."}><VpTargets team={team} onTeam={setTeam} /></VpSection>
