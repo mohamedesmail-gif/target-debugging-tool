@@ -53,7 +53,7 @@ Every view starts with a Live block (parcels created and picked up today, from `
 
 ## Latest changes (Dec 19)
 - **VP view fixes** (`src/m15_vp.jsx`, `src/theme.js`):
-  - No sideways scroll. A table too wide for the screen shows each row as a small card, with the column name above each value.
+  - Tables stay normal tables (the row-card layout was tried and removed the same day). They fit the page on a computer; on a phone they scroll sideways with a fixed first column.
   - The first column of any table that still scrolls (phone) has a solid background, so numbers no longer show through the names.
   - New Run rate card: run rate against last month's full month and against the target. The team table has a run rate column.
   - Box and No segment are two more team filters (actuals only: no targets, AMs or sales reps).

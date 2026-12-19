@@ -110,36 +110,13 @@ function VpSeg({ value, options, onChange, label }) {
 const VP_FACTS = { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(112px, 1fr))", gap: "8px 12px", borderTop: `1px solid ${COLORS.panelBorder}`, paddingTop: 10 };
 const VP_TH = { padding: "9px 12px", textAlign: "right", fontSize: 11.5, color: COLORS.textMuted, fontWeight: 600, whiteSpace: "nowrap", background: COLORS.card, borderBottom: `1px solid ${COLORS.panelBorder}` };
 const VP_TD = { padding: "9px 12px", textAlign: "right", whiteSpace: "nowrap", borderTop: `1px solid ${COLORS.panelBorder}` };
-// 2026-12-19: no sideways scroll. When the box is narrower than the table needs (minWidth), each row shows as a small card with the
-// column name above each value (CSS .tt-cards in src/theme.js). The column names are copied onto the cells after each render.
-function useNarrow(ref, min) {
-  const [narrow, setNarrow] = useState(false);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return undefined;
-    const check = (w) => { if (w > 0) setNarrow(w < min); };
-    check(el.clientWidth);
-    if (typeof ResizeObserver === "undefined") return undefined;
-    const ro = new ResizeObserver((e) => check(e[0].contentRect.width));
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [min]);
-  return narrow;
-}
-function useCellLabels(ref, head) {
-  useEffect(() => {
-    const t = ref.current && ref.current.querySelector("table");
-    if (!t || !t.tBodies[0]) return;
-    Array.from(t.tBodies[0].rows).forEach((r) => Array.from(r.cells).forEach((c, i) => { if (typeof head[i] === "string") c.setAttribute("data-label", head[i]); }));
-  });
-}
-function VpTable({ head, children, testid, minWidth = 720 }) {
-  const ref = useRef(null), narrow = useNarrow(ref, minWidth);
-  useCellLabels(ref, head);
+// 2026-12-19 (second pass): a normal table again, no row cards. Headers wrap so the columns can shrink and the table fits the page
+// on a computer; on a narrow screen it scrolls sideways, and its first column stays in place with a solid background (no overlap).
+function VpTable({ head, children, testid, minWidth = 560 }) {
   return (
-    <div ref={ref} className={narrow ? "tt-cards" : undefined} data-layout={narrow ? "cards" : "table"} style={{ ...UI.table }}>
-      <table data-testid={testid} style={{ width: "100%", minWidth: narrow ? 0 : minWidth, borderCollapse: "collapse", fontSize: 12.5 }}>
-        <thead><tr>{head.map((h, i) => <th key={i} scope="col" style={{ ...VP_TH, textAlign: i === 0 ? "left" : VP_TH.textAlign }}>{h}</th>)}</tr></thead>
+    <div className="tt-scroll-x" data-tt="scroll" style={{ ...UI.table, overflowX: "auto" }}>
+      <table data-testid={testid} style={{ width: "100%", minWidth, borderCollapse: "collapse", fontSize: 12.5 }}>
+        <thead><tr>{head.map((h, i) => <th key={i} scope="col" style={{ ...VP_TH, whiteSpace: "normal", verticalAlign: "bottom", textAlign: i === 0 ? "left" : VP_TH.textAlign }}>{h}</th>)}</tr></thead>
         <tbody>{children}</tbody>
       </table>
     </div>
@@ -266,7 +243,7 @@ function VpTargets({ ctx, team, onTeam }) {
           </div>
         </VpCard>
       </div>
-      <VpTable testid="vp-team-targets" head={[ctx.chipLabel, "Pickups so far", "Of target", VP_PREV_NAME + ", same days", "Change", "Run rate vs " + VP_PREV_NAME + " full month", "Total portfolio", "Active merchants", "ASP vs target", "Retention vs target"]} minWidth={1080}>
+      <VpTable testid="vp-team-targets" head={[ctx.chipLabel, "Pickups so far", "Of target", VP_PREV_NAME + ", same days", "Change", "Run rate vs " + VP_PREV_NAME + " full month", "Total portfolio", "Active merchants", "ASP vs target", "Retention vs target"]} minWidth={720}>
         {all.map((x) => {
           const pp = x.sc.pickups, aa = x.sc.asp, rr = x.sc.retention, s2 = leadStanding(pp.actual, pp.target, 1, !!x.sales), pt = x.rows.reduce((q, m) => q + (m.ptd || 0), 0);
           const pf = x.rows.reduce((q, m) => q + (m.prevPicked || 0), 0), rn = vpRun(pp.actual), mm = vpMerchStats(x.rows);

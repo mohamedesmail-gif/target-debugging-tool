@@ -81,16 +81,6 @@ const THEME_CSS = (() => {
 .tt-bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .tt-bar-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-left:auto}
 .tt-scroll-x{overflow-x:auto;max-width:100%}
-/* .tt-cards: a table too wide for its box shows each row as a small card (label above each value) instead of scrolling sideways.
-   Set by the table's own width check (VpTable, src/m15_vp.jsx); each cell carries its column name in data-label. */
-.tt-cards table{min-width:0!important}
-.tt-cards thead{display:none}
-.tt-cards table,.tt-cards tbody{display:block;width:100%}
-.tt-cards tr{display:grid!important;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px 14px;padding:12px 14px;border-top:1px solid ${c.line}}
-.tt-cards tbody tr:first-child{border-top:none}
-.tt-cards th,.tt-cards td{display:block;text-align:left!important;white-space:normal!important;padding:0!important;border:none!important;position:static!important;background:transparent!important;box-shadow:none!important;min-width:0;overflow-wrap:anywhere}
-.tt-cards tr>:first-child{grid-column:1/-1;font-size:13.5px}
-.tt-cards tr>[data-label]:not(:first-child)::before{content:attr(data-label);display:block;font-size:11px;font-weight:500;color:${c.text2};margin-bottom:2px}
 @media (prefers-reduced-motion:reduce){.tt-root *{transition:none!important;animation:none!important}}
 /* tablet */
 @media (max-width:900px){
@@ -107,6 +97,7 @@ const THEME_CSS = (() => {
   .tt-full-sm{width:100%!important;min-width:0!important;max-width:100%!important}
   .tt-root table td:first-child,.tt-root table th:first-child{position:sticky;left:0;z-index:1;background:${c.page};box-shadow:1px 0 0 ${c.line}}   /* solid: the scrolled cells must not show through (2026-12-19) */
   .tt-root table thead th:first-child{background:${c.card}}
+  .tt-root table tr[style*="background"]>:first-child{background:inherit}   /* a highlighted row keeps its colour in the fixed first column */
   .tt-root input[type="text"],.tt-root input[type="number"],.tt-root input[type="date"],.tt-root input:not([type]),.tt-root select{font-size:16px!important}
 }
 `;

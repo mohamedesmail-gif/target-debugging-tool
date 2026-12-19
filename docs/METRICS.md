@@ -149,7 +149,7 @@ Code: `src/m16_person.jsx`. Tests: `tests/smoke.mjs` (search "2026-12-19").
 
 **My reports** are kept in the browser (`localStorage`, key `cp_my_reports_v1:<person>`). They do not follow a person to another device until a server keeps them.
 
-**VP changes of the same day.** Run rate card (vs last month full month and target), run rate column in the team table, Box and No segment filters (rows of `DATA.vpExtra`; no targets, no people, no new base), tables shown as cards when too narrow.
+**VP changes of the same day.** Run rate card (vs last month full month and target), run rate column in the team table, Box and No segment filters (rows of `DATA.vpExtra`; no targets, no people, no new base), tables that fit the page on a computer and scroll sideways on a phone, with a solid fixed first column (the row-card layout was removed the same day).
 
 
 ## Calendar months outside the sales views (2026-12-19)
