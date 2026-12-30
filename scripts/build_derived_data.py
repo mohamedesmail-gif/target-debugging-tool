@@ -13,7 +13,7 @@ File names say sep/oct for history: they hold last month / this month of the dat
 """
 import json, pathlib, collections, sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from build_org import heads, tls, ams, sales       # parses the targets workbook
+from build_org import heads, tls, ams, sales, TARGET_ISSUES, TARGET_CHECKS, TARGETS_LOADED_AT, TARGETS_MONTH, ORG_SOURCE   # parses the targets workbook (or the targets table)
 from store_tools import load_store
 DATA = pathlib.Path(__import__('os').environ['TT_DATA_DIR']) if __import__('os').environ.get('TT_DATA_DIR') else pathlib.Path(__file__).resolve().parents[1] / 'data'   # TT_DATA_DIR: another data folder (past months: data/history/<YYYY-MM>)
 store = load_store()
@@ -66,14 +66,17 @@ for s in sales:
     s['newList'] = sorted(N, key=lambda x: -x[3]); s['reactList'] = sorted(R, key=lambda x: -x[3]); s['cohortList'] = sorted(C, key=lambda x: (x[3] > 0, -x[3]))
 for e in heads + tls + ams + sales: e['w'] = list(e['w'])
 strip = lambda L: [{k: v for k, v in p.items() if k not in ('email', 'fullName')} for p in L]     # emails stay out of the app file (see build_access.py)
-ORG = dict(asOf=D['asOf'], days=NDAYS, wdElapsed=D['wdElapsed'], vp=dict(name='Sameh Shaheen'), heads=strip(heads), tls=strip(tls), ams=strip(ams), sales=strip(sales))
+ORG = dict(asOf=D['asOf'], days=NDAYS, wdElapsed=D['wdElapsed'], vp=dict(name='Sameh Shaheen'), heads=strip(heads), tls=strip(tls), ams=strip(ams), sales=strip(sales),
+           # targets: rows left out by the range check, totals that do not add up, when the table was loaded, where the org came from (KPI fix issues 8, 21)
+           targetIssues=TARGET_ISSUES, targetChecks=TARGET_CHECKS, targetsLoadedAt=TARGETS_LOADED_AT, targetsMonth=TARGETS_MONTH, orgSource=ORG_SOURCE)
 
 def rollup(a_, s_):
     pk = sum(sum(m['mtd'] for m in D['ams'][a['name']]['merchants']) for a in a_); num = sum(a['a']['aspNum'] for a in a_); den = sum(a['a']['aspDen'] for a in a_)
     rb = sum(a['a']['retBase'] for a in a_); rk = sum(a['a']['retKept'] for a in a_)
     return dict(pickups=pk, asp=num / den if den else None, retention=rk / rb if rb else None, newPicked=sum(s['a']['newPicked'] for s in s_), cohort=sum(s['a']['cohort'] for s in s_), churned=sum(s['a']['cohortChurned'] for s in s_))
 EXP = dict(vp=rollup(ams, sales), heads={h['name']: rollup([a for a in ams if a['headId'] == h['id']], [s for s in sales if s['headId'] == h['id']]) for h in heads})
-fa = [a for a in ams if a['name'] == 'Farha Aly Saad'][0]; EXP['am_farha'] = dict(rollup([fa], []), target=fa['t'])
+fa = next((a for a in ams if a['name'] == 'Farha Aly Saad'), None)
+if fa: EXP['am_farha'] = dict(rollup([fa], []), target=fa['t'])
 EXP['tl_ahmed_saleh'] = rollup([a for a in ams if a['tlId'] == 't4'], [s for s in sales if s['tlId'] == 't4'])
 EXP['tl_mohamed_samir'] = rollup([a for a in ams if a['tlId'] == 't8'], [])
 EXP['tl_moataz'] = rollup([a for a in ams if a['tlId'] == 't7'], [])
