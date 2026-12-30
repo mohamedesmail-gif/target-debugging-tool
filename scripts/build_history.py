@@ -62,7 +62,10 @@ def build_month(m, org_seed):
     json.dump(rows, open(out / 'roster_rows.json', 'w', encoding='utf-8'), ensure_ascii=False)
     json.dump(srows, open(out / 'sales_rows_fp.json', 'w'))
     json.dump([r[0] if isinstance(r, list) else r for r in json.load(open(m['pwa']))], open(out / 'prev_window_active.json', 'w'))
-    shutil.copy(org_seed, out / 'org_seed.json')
+    # that month's people: the hierarchy from the targets table (KPI fix issue 10: people who left since keep their portfolio and targets);
+    # without it the month falls back on today's org (org_seed.json)
+    if m.get('hierarchy') and os.path.exists(m['hierarchy']): shutil.copy(m['hierarchy'], out / os.path.basename(m['hierarchy']))
+    else: shutil.copy(org_seed, out / 'org_seed.json')
     tm = m['targetsMonth']
     trows = json.load(open(m['targets'], encoding='utf-8')) if m.get('targets') else []
     json.dump(trows, open(out / ('commercial_monthly_targets_db.json' if tm == '2026-10' else 'commercial_monthly_targets_db_%s.json' % tm), 'w'), ensure_ascii=False)
@@ -93,6 +96,17 @@ if __name__ == '__main__':
     seed = ROOT / 'data' / 'history' / '_org_seed.json'; seed.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy(a.org_seed, seed)          # copied first: the builds below must not read an org file another build just wrote
     for m in man['months']: build_month(m, seed)
+    # closed figures of the month before each past month (scripts/closed_month.py), stored in that month's payload: its "Closed <month>" line
+    sys.path.insert(0, str(S)); from closed_month import closed_figures
+    for m in man['months']:
+        if m['key'].endswith('-sales'): continue
+        y, mo = int(m['key'][:4]), int(m['key'][5:7]) - 1
+        if mo == 0: y, mo = y - 1, 12
+        prev = ROOT / 'data' / 'history' / ('%04d-%02d' % (y, mo)); f = ROOT / 'dist' / ('payload-%s.json' % m['key'])
+        if not ((prev / 'org_final.json').exists() and f.exists()): continue
+        P = json.load(open(f, encoding='utf-8')); P['data']['prevOrg'] = closed_figures(prev)
+        json.dump(P, open(f, 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))
+        print('history', m['key'], '| closed figures of', prev.name, 'added')
     idx = [dict(key='cur', am=man['cur']['am'], sales=man['cur']['sales'])] + [dict(key=m['key'], am=m.get('am'), sales=m.get('sales')) for m in man['months']]
     json.dump(idx, open(ROOT / 'data' / 'history' / 'index.json', 'w'), indent=1)
     print('index', [(e['key'], e['am'], e['sales']) for e in idx])

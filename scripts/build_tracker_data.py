@@ -101,7 +101,11 @@ def build(asof, elapsed, full, month, rows):
         m = dict(id=bid, name=name, seg=seg, jd=jd, newThisMonth=is_new, newPrevMonth=bool(jdd and prev0 <= jdd < cur0),
                  daysSinceJoin=(asof_d - jdd).days if jdd else None, monthly=monthly, mtd=mtd + pre, mtdAvgDaily=round((mtd + pre) / wd, 1),
                  prevFull=monthly[months[-1]] if months else 0, prevPicked=prevP, prev2Picked=prev2P,
-                 reactivated=is_react, lastActivity=la)
+                 reactivated=is_react, lastActivity=la,
+                 smPicked=win_now)   # pickups in this calendar month's sales month so far (the 25th of last month .. today): New base share (KPI fix issue 18)
+        if mtd == 0 and prevP == 0:                                      # churned: pickups of the last month with any (parcels_picked, as every pickup KPI)
+            lp = next((p[3] for p in reversed(packs[:-1]) if p[3] > 0), 0)
+            if lp: m['lastPk'] = lp
         if is_new or is_react: m.update(mtdMonth=mtd, preNew=0, wdMeasured=wd)     # kept for the screens that show them: this month only, nothing before the 1st
         if scope == 'vp' and bid in SALES_OF: scope = 'sales'           # a sales rep's merchant outside the AM portfolios stays with its sales rep
         if scope == 'vp':
