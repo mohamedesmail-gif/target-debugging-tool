@@ -3,22 +3,20 @@
 -- Page the roster with --limit 1000 --offset 0, 1000, 2000 ... ; the daily window is --from .. --to (BOTH inclusive here).
 -- Portfolio (scope 'am'): the account manager comes from public.businesses.account_manager_name (today's owner), for the AMs of the targets table,
 --   when the merchant's segment is one of the five target segments or empty (an empty segment later takes the AM's team segment).
--- VP extra (scope 'vp'): EVERY other merchant with at least one pickup this month (__CUR0__ .. __TO__; for a new or reactivated merchant since
---   __NEW_FROM__) that is not in an AM portfolio: Box, another segment outside the five, no segment, and (from 1 Dec 2026) the five segments
---   with no AM of the targets table (no owner, or an owner who is not an AM). They are shown in the VP view only, so the VP total = every business.
+-- VP extra (scope 'vp'): EVERY other merchant with a pickup, a delivery or revenue from the 1st of last month (__FROM__) to __TO__ that is
+--   not in an AM portfolio: Box, another segment outside the five, no segment, and the five segments with no AM of the targets table.
+--   Last month counts too (2026-12-30, KPI fix issues 3-6): a merchant active last month but not yet this month must stay in the VP total
+--   of last month, of the same days of last month and of 'active last month'; revenue with no pickup must stay in revenue and ASP.
+--   They are shown in the VP view only, so the VP total = every business.
 -- Output columns: business_id, business_name, account_manager, segment, joining_date, last_activity, mpack, dpack, website, parent_id, parent_name, n_subs, scope
 -- Sub-account = sub_business_id of an ACCEPTED invitation (latest wins); parent = has accepted sub-accounts.
 WITH bz AS (SELECT business_id, NULLIF(NULLIF(TRIM(account_manager_name), ''), 'None') AS am, firstpickuppickedupat FROM public.businesses WHERE account_type = 'merchant'),
 seg AS (SELECT business_id, segment FROM (SELECT business_id, segment, ROW_NUMBER() OVER (PARTITION BY business_id ORDER BY date DESC) rn FROM mart.v_merchant_monthly_wide WHERE date >= DATE '__OWNER_SINCE__' AND segment IS NOT NULL) WHERE rn=1),
 jd AS (SELECT business_id, joining_date FROM (SELECT business_id, joining_date, ROW_NUMBER() OVER (PARTITION BY business_id ORDER BY date DESC) rn FROM mart.v_merchant_monthly_wide WHERE date >= DATE '2026-01-01' AND joining_date IS NOT NULL) WHERE rn=1),
-cur AS (SELECT w.business_id FROM mart.v_merchant_daily_wide w LEFT JOIN bz ON bz.business_id = w.business_id
-             WHERE w.date BETWEEN DATE '__PREV_FROM__' AND DATE '__TO__'
+cur AS (SELECT w.business_id FROM mart.v_merchant_daily_wide w
+             WHERE w.date BETWEEN DATE '__FROM__' AND DATE '__TO__'                                                       -- last month and this month
              GROUP BY 1
-             HAVING SUM(CASE WHEN w.date >= DATE '__CUR0__' THEN NVL(w.parcels_picked,0) ELSE 0 END) > 0                    -- active this month
-                 OR (SUM(CASE WHEN w.date >= DATE '__NEW_FROM__' THEN NVL(w.parcels_picked,0) ELSE 0 END) > 0             -- or, since the 25th of last month:
-                     AND (MAX(bz.firstpickuppickedupat) >= DATE '__NEW_FROM__'                                                 --   a new merchant
-                          OR (MAX(bz.firstpickuppickedupat) < DATE '__PREV_FROM__'                                             --   or a reactivation (nothing in the previous window)
-                              AND SUM(CASE WHEN w.date < DATE '__NEW_FROM__' THEN NVL(w.parcels_picked,0) ELSE 0 END) = 0)))),
+             HAVING SUM(NVL(w.parcels_picked,0)) > 0 OR SUM(NVL(w.parcels_delivered,0)) > 0 OR SUM(ABS(NVL(w.delivery_revenue_total,0))) > 0),
 pool AS (
   SELECT bz.business_id, bz.am AS account_manager, 'am' AS scope FROM bz LEFT JOIN seg ON seg.business_id = bz.business_id
   WHERE bz.am IN (__AM_LIST__) AND (seg.segment IS NULL OR seg.segment IN ('Key-Account','Growth-Fashion','Growth-Cosmetics','Growth-General-Trade','Startups'))
