@@ -40,9 +40,10 @@ xc as (
 ),
 xcl as (select id, mon, listagg(k || '=' || cast(v as varchar), ',') within group (order by k) as xc from xc group by 1, 2),
 line as (
-  select c.id || '~' || c.mon || '~' || cast(c.ato_att as varchar) || '~' || cast(c.zone_n as varchar) || '~' || cast(c.cod_n as varchar) || '~' || nvl(x.xc, '') as s,
-    row_number() over (order by c.id, c.mon) as rn
+  select c.id || '~' || c.mon || '~' || cast(c.ato_att as varchar) || '~' || cast(c.zone_n as varchar) || '~' || cast(c.cod_n as varchar) || '~' || nvl(x.xc, '') as s
   from cnt c left join xcl x on x.id = c.id and x.mon = c.mon
-)
-select 'FEES_V1' as src_name, (rn - 1) / 400 as bucket, count(*) as n, listagg(s, '^') within group (order by rn) as packed
-from line group by 2 order by 2
+),
+-- 2026-12-30: rows of at most ~45 KB by running byte length (400 lines a row passed LISTAGG's 64 KB limit in November 2026)
+k as (select s, sum(octet_length(s) + 1) over (order by s rows unbounded preceding) as run from line)
+select 'FEES_V1' as src_name, floor(run / 45000) as bucket, count(*) as n, listagg(s, '^') within group (order by s) as packed
+from k group by 2 order by 2

@@ -366,7 +366,7 @@ out = out[:_a0] + '        <PersonHome kind="am" amName={amName} />\n\n' + out[_
 # the pricing gate needs to know who is signed in; the app computes it once per render
 _vk_old = '  const viewer = parseViewer(viewerKey), scope = scopeOf(viewer);'
 assert out.count(_vk_old) == 1, ('PRC_VIEWER_KEY patch: expected 1 viewer line, found', out.count(_vk_old))
-out = out.replace(_vk_old, _vk_old + '\n  PRC_VIEWER_KEY = viewerKey;\n  PRC_SCREEN = screen;\n  PRC_OPEN_SIM = (id) => { setSimSpec({ id, from: screen }); setScreen("simulator"); };')
+out = out.replace(_vk_old, _vk_old + '\n  PRC_VIEWER_KEY = viewerKey;\n  PRC_SESSION = sess;\n  PRC_SCREEN = screen;\n  PRC_OPEN_SIM = (id) => { setSimSpec({ id, from: screen }); setScreen("simulator"); };')
 # month filter: the loader rebuilds the app for another month; the person stays where they were (screen, viewer, team, AM, sales rep).
 # __NAV0 (src/tracker.jsx) is what the previous build saved in __P.navRef; each render saves it again (a ref: no re-render).
 for _a, _b in [
@@ -398,6 +398,12 @@ LOADER = r"""
 // props.payloadUrl / window.PORTAL_CONFIG.payloadUrl (default "/payload.json"). jobs/refresh_payload.py builds it from the warehouse.
 // Month filter: payload.history lists the months ([{key, am, sales}], "cur" first). A past month's payload ({data, org}) is
 // payload.historyData[key] when inlined (offline file), else fetched from payload-<key>.json next to payload.json, once.
+// 2026-12-30: the host's session ({viewerKey, name, role}). A VP or Leadership role sent without a viewer key opens the VP view.
+function __hostSession(s) {
+  if (!s || typeof s !== "object") return undefined;
+  if (!s.viewerKey && /^(vp|leadership)$/i.test(String(s.role || "").trim())) return { ...s, viewerKey: "vp" };
+  return s.viewerKey ? s : undefined;
+}
 export default function TargetTracker(props = {}) {
   const [payload, setPayload] = useState(props.payload || null);
   const [error, setError] = useState(null);
@@ -450,7 +456,9 @@ export default function TargetTracker(props = {}) {
   else if (!App) body = note("loading", "Loading the data", "This takes a few seconds.");
   else if (busy) body = note("loading", "Loading " + monthName(busy), "This takes a few seconds.");
   else if (monthErr) body = note("error", "Could not load that month", <span>{monthErr}.</span>, btn("Back to the current month", () => { setMonthErr(null); setMonthKey("cur"); }));
-  else body = <App {...props} />;
+  // 2026-12-30: a host that serves the built page (InsightHub) can say who is viewing with window.PORTAL_CONFIG.session
+  // ({viewerKey, name, role}, docs/ACCESS.md); a session given as a prop wins.
+  else body = <App {...props} session={__hostSession(props.session || (typeof window !== "undefined" && window.PORTAL_CONFIG && window.PORTAL_CONFIG.session))} />;
   return <div className="tt-root"><style>{THEME_CSS + ".tt-spin{display:inline-block;width:22px;height:22px;border:3px solid " + THEME.color.line + ";border-top-color:" + THEME.color.navy + ";border-radius:50%;animation:tt-rot .8s linear infinite}@keyframes tt-rot{to{transform:rotate(360deg)}}"}</style>{body}</div>;
 }
 """

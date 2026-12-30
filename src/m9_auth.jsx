@@ -5,7 +5,8 @@
 // the email is mapped to an employee (app.user_access) and the rest of the app only offers that person's scope.
 // In this prototype the Google step is simulated: you type your Bosta email and it is checked against the access list built from the emails of the
 // targets sheet (the file holds SHA-256 hashes of the emails, never the addresses). The hashing only keeps the addresses out of the file; the real check is server-side.
-// A host app that already authenticated the user can pass <TargetTracker session={{ viewerKey, name }} onSignOut={...} /> and skip this screen.
+// A host app that already authenticated the user can pass <TargetTracker session={{ viewerKey, name, role }} onSignOut={...} /> and skip this screen.
+// A host that serves the built page (InsightHub) can set window.PORTAL_CONFIG.session to the same object before the page loads (docs/ACCESS.md).
 // ============================================================================
 // Login and permissions are switched OFF for now: the app opens straight on the VP view with every level available.
 // Set AUTH_ENABLED to true to bring the login screen and the access levels back (docs/ACCESS.md).
@@ -59,7 +60,9 @@ function authorize(account) {
   if (account.key === "noaccess") return { ok: false, message: AUTH_MESSAGES.noAccess };
   return { ok: true, session: { viewerKey: account.key, name: account.name, role: account.role, access: account.access } };
 }
-const AUTH_DEFAULT_SESSION = { viewerKey: "vp", name: "Sameh Shaheen", role: "VP", access: "Every team" };
+// The session used when nobody is identified (sign-in off and no session from the host). assumed = true marks it as a guess:
+// the pages open on the VP view, but cost lines stay hidden until a real session says who is viewing (prcCanSeeCost, 2026-12-30).
+const AUTH_DEFAULT_SESSION = { viewerKey: "vp", name: "Sameh Shaheen", role: "VP", access: "Every team", assumed: true };
 function authRoleOf(session) { return session.role + " \u00b7 " + session.access; }
 
 function GoogleG() {

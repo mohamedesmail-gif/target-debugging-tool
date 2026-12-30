@@ -167,5 +167,24 @@ ok(ENG.tolOf(-0.005, C) === 'g' && ENG.tolOf(-0.02, C) === 'y' && ENG.tolOf(-0.0
   } else console.log('  Rabih Oct 2026 acceptance: SKIP (no fee counts in this pack)');
 }
 
+// 2026-12-30: Dynamic plans. With dynRto the RTO discount is the colour calculation (return fees by colour x the %) and replaces the
+// merchant's own RTO discount; without it the colour discount stays its own line (dColour) next to the kept RTO discount.
+{
+  const mo = store.months[0], F = store.fields, dyn = Object.keys(store.pricing.plans).find((p) => ENG.isDynamic && ENG.isDynamic(p));
+  const id = dyn && Object.keys(store.m).find((x) => { const r = store.m[x][mo]; return r && r.a[F.indexOf('r_r')] > 10 && r.a[F.indexOf('disc_rto')] > 50 && store.plan[x] && store.pricing.plans[store.plan[x]]; });
+  if (!id) console.log('  Dynamic plan RTO discount: SKIP (no Dynamic plan or no merchant with returns and an RTO discount)');
+  else {
+    const Cd = ENG.costSettings(store, 'month', mo), b = ENG.baseFor(store, id, mo, 'id'), col = { R: 0.4, Y: 0.1, G: 0, N: 0 };
+    const o = (extra) => Object.assign({ plan: dyn, curPlan: store.plan[id], k: 1, keepRto: true, keepPromo: true, colour: col }, extra);
+    const d = ENG.simulate(b, store.pricing, o({ dynRto: true }), Cd), n = ENG.simulate(b, store.pricing, o({}), Cd), z = ENG.simulate(b, store.pricing, o({ dynRto: true, colour: null }), Cd);
+    const byCol = d.rtoShipByColour.R * 0.4 + d.rtoShipByColour.Y * 0.1;
+    ok(Math.abs(d.dRto - byCol) < 0.01 && d.dColour === 0, 'Dynamic plan: dRto = return fees by colour x % (' + byCol.toFixed(2) + '), got ' + d.dRto + ' / dColour ' + d.dColour);
+    ok(Math.abs(n.dColour - byCol) < 0.01 && n.dRto > 0, 'without dynRto: colour discount on its own line and the own RTO discount kept');
+    ok(z.dRto === 0 && Math.abs(d.revenue - (n.revenue + n.dRto)) < 0.01, 'Dynamic plan without a % entered: RTO discount 0; with one, revenue = revenue without dynRto + the own RTO discount it replaces');
+    ok(ENG.isDynamic('EGY-5A-Dynamic') && ENG.isDynamic('EGY-8C-Dynamic') && !ENG.isDynamic('EGY-5A') && !ENG.isDynamic('EGY-1A-V2'), 'isDynamic: names ending in Dynamic only');
+    console.log('  Dynamic plan %s on %s: colour RTO discount %s, own RTO discount it replaces %s', dyn, id, d.dRto.toFixed(0), n.dRto.toFixed(0));
+  }
+}
+
 console.log(fail ? '\npricing: %d FAILED' : '\npricing: all checks passed', fail);
 process.exit(fail ? 1 : 0);

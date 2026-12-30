@@ -140,7 +140,8 @@ def add_fees(store, files):
             a = list(rec['a'])[:n_f - 3]
             rec['a'] = a + [ato, zone, cod]
             rec['XC'] = xc
-    store['fees'] = {'source': 'public.deliveries (sql/pull_pricing_fee_counts.sql)', 'months': sorted(by)}
+    old = (store.get('fees') or {}).get('months') or []
+    store['fees'] = {'source': 'public.deliveries (sql/pull_pricing_fee_counts.sql)', 'months': sorted(set(old) | set(by))}
     return sorted(by)
 
 
@@ -187,6 +188,194 @@ def add_month_cost(store, path, start):
     store['month_cost'] = out
     store['month_cost_from'] = start
     return out
+
+
+def _num(v, digits=2):
+    """A value as the simulator stores it: an integer when whole, else rounded to `digits` decimals."""
+    x = round(float(v or 0), digits)
+    return int(x) if x.is_integer() else x
+
+
+def _fmt(v, digits=2):
+    """A number as text without trailing zeros (the simulator's "S:1309229|R:279801.5" strings)."""
+    return ('%.*f' % (digits, round(float(v), digits))).rstrip('0').rstrip('.')
+
+
+_TOKEN = __import__('re').compile(r'^[SFRECKGPO][0-7][0-7][NLXWBH][01][RYGN-][0-9]+$')   # an order mix token, e.g. S11N0-36
+
+
+def add_month_records(store, rec_files, mix_files, month):
+    """2026-12-30: one month of merchant-month records from the warehouse, the same fields as the Merchant Pricing Simulator data.
+    rec_files: saved results of sql/pull_pricing_month_records.sql (all parts), mix_files: of sql/pull_pricing_order_mix.sql.
+    Each account gets store.m[id][month] = {a: the 47 fields, g: order mix, L: legs, P: plans, Y: shipping by type, D: RTO discount groups,
+    Z: drop-off zone fees, X: cash on delivery above each extra COD limit}, and its name, main account, segment and current plan are
+    refreshed (accounts new in that month are added). The month goes to the front of store.months.
+    Checks (stop the build when they fail): every account has both parts; the four customer colours add up to the orders and the
+    returns; the order mix adds up to the orders; the shipping by type adds up to ship_rev."""
+    n47 = 47
+    F = store['fields']
+    assert F[:n47][0] == 'orders' and F[:n47][n47 - 1] == 'rm_flex_parcels', 'unexpected field list in the pack'
+    ix = {f: i for i, f in enumerate(F[:n47])}
+    recs, mix = {}, {}
+    for f in rec_files:
+        for ln in read_lines(f):
+            a = ln.split('~')
+            assert len(a) == 2 + n47 + 8, ('month records line has %d fields' % len(a), ln[:60])
+            assert a[1] == month, ('month records of %s in a %s build' % (a[1], month))
+            recs[a[0]] = a
+    for f in mix_files:
+        for ln in read_lines(f):
+            a = ln.split('~')
+            assert len(a) == 6, ('order mix line has %d fields' % len(a), ln[:60])
+            assert a[1] == month, ('order mix of %s in a %s build' % (a[1], month))
+            mix[a[0]] = a
+    only_r, only_m = set(recs) - set(mix), set(mix) - set(recs)
+    assert not only_r and not only_m, 'accounts in one part only: %d records, %d order mix' % (len(only_r), len(only_m))
+    new = 0
+    tot = {'accounts': 0, 'orders': 0, 'ship_rev': 0.0, 'before_vat': 0.0}
+    for sid, a in recs.items():
+        vals = [_num(x) for x in a[2:2 + n47]]
+        plans, legs, xc, name, plan, main, main_name, seg = a[2 + n47:]
+        _, _, g, y, d, z = mix[sid]
+        o = vals[ix['orders']]
+        assert sum(vals[ix[k]] for k in ('o_r', 'o_y', 'o_g', 'o_n')) == o, ('colours do not add up to the orders', sid)
+        assert sum(vals[ix[k]] for k in ('r_r', 'r_y', 'r_g', 'r_n')) == vals[ix['rto_orders']], ('colours do not add up to the returns', sid)
+        toks = [t for t in g.split(' ') if t]
+        bad = [t for t in toks if not _TOKEN.match(t)]
+        assert not bad, ('order mix token not in the form type, pickup zone, drop-off zone, size, bundle, colour, orders', sid, bad[:3])
+        assert sum(int(t[6:]) for t in toks) == o, ('order mix does not add up to the orders', sid)
+        yv = {}
+        for kv in (y or '').split('|'):
+            if kv:
+                k, v = kv.split(':', 1)
+                yv[k] = float(v)
+        assert abs(sum(yv.values()) - vals[ix['ship_rev']]) < 0.05 + 1e-7 * abs(vals[ix['ship_rev']]), ('shipping by type does not add up', sid)
+        dd = []
+        for grp in (d or '').split('|'):
+            if grp:
+                k, n, rq, rd = grp.split(':')
+                dd.append(':'.join([k, n, _fmt(rq, 6), _fmt(rd, 6)]))
+        zv = []
+        for kv in (z or '').split('|'):
+            if kv:
+                k, v = kv.split(':', 1)
+                zv.append(k + ':' + _fmt(v))
+        rec = {'a': vals, 'g': g, 'L': legs, 'P': plans, 'Y': '|'.join(k + ':' + _fmt(v) for k, v in sorted(yv.items())),
+               'D': '|'.join(dd), 'Z': '|'.join(sorted(zv))}
+        if xc:
+            rec['X'] = xc
+        if sid not in store['m']:
+            new += 1
+        store['m'].setdefault(sid, {})[month] = rec
+        if name.strip():
+            store['name'][sid] = name.strip()
+        else:
+            store['name'].setdefault(sid, sid)
+        store['main'][sid] = main or sid
+        if plan.strip():
+            store['plan'][sid] = plan.strip()
+        if seg.strip():
+            store['seg'][sid] = seg.strip()
+        if main_name.strip():
+            store['idx'].setdefault('mains', {})[main or sid] = main_name.strip()
+        tot['accounts'] += 1
+        tot['orders'] += o
+        tot['ship_rev'] += vals[ix['ship_rev']]
+        tot['before_vat'] += vals[ix['before_vat']]
+    store['months'] = sorted(set(store['months']) | {month}, reverse=True)
+    store.setdefault('records', {})[month] = {'source': 'public.deliveries and others (sql/pull_pricing_month_records.sql, sql/pull_pricing_order_mix.sql)',
+                                              'accounts': tot['accounts'], 'orders': tot['orders']}
+    tot['new_accounts'] = new
+    return tot
+
+
+def add_industries(store, upload_file, list_file, read):
+    """2026-12-30: industries from the "Merchant Mapping - System Upload" sheet (commercial team): tab "System upload"
+    (Business ID, Business Name, Industry, Sub-industry) and tab "Industries and subs" (the list, in its order).
+    store.ind = {tags: industries, combos: one per industry, subs: sub-industries, acc: {id: industry index}, sub: {id: sub-industry index}}.
+    An account not in the sheet takes its main account's industry; accounts with neither are not set.
+    Returns (accounts set, accounts in the sheet that are in the pack)."""
+    rows = json.load(open(upload_file, encoding='utf-8'))
+    rows = rows['values'] if isinstance(rows, dict) else rows
+    lst = json.load(open(list_file, encoding='utf-8'))
+    lst = lst['values'] if isinstance(lst, dict) else lst
+    tags, subs, sub_of, cur = [], [], {}, None
+    assert [c.strip() for c in lst[0][:2]] == ['Industry', 'Sub-industry'], 'unexpected industries list header'
+    for r in lst[1:]:
+        r = list(r) + ['', '']
+        if r[0].strip():
+            cur = r[0].strip()
+            tags.append(cur)
+        if r[1].strip():
+            subs.append(r[1].strip())
+            sub_of[r[1].strip()] = cur
+    head = [c.strip() for c in rows[0][:4]]
+    assert head == ['Business ID', 'Business Name', 'Industry', 'Sub-industry'], 'unexpected System upload header: %r' % head
+    own, own_sub = {}, {}
+    for r in rows[1:]:
+        r = list(r) + [''] * 4
+        bid, ind, sub = r[0].strip(), r[2].strip(), r[3].strip()
+        if not bid:
+            continue
+        assert ind in tags, 'industry %r of %s is not in the list' % (ind, bid)
+        assert sub in sub_of and sub_of[sub] == ind, 'sub-industry %r of %s is not under %r' % (sub, bid, ind)
+        own[bid], own_sub[bid] = tags.index(ind), subs.index(sub)
+    acc, sub = {}, {}
+    for sid in set(store['m']) | set(store['main'].values()):
+        src = sid if sid in own else (store['main'].get(sid) or sid)
+        if src in own:
+            acc[sid], sub[sid] = own[src], own_sub[src]
+    store['ind'] = {'asof': read, 'source': 'Merchant Mapping - System Upload (tabs "System upload" and "Industries and subs"), read ' + read,
+                    'tags': tags, 'combos': [[i] for i in range(len(tags))], 'subs': subs, 'acc': acc, 'sub': sub}
+    return len(acc), len(set(own) & set(store['m']))
+
+
+PEER_FIELDS = ['orders', 'rto_orders', 'revenue', 'file_cost', 'mm_cost', 'cod_amt', 'comp', 'ato_flagged', 'flexship_paid', 'insurance',
+               'next_day', 'ato_charged', 'main_accounts']
+
+
+def build_peers(store, months):
+    """2026-12-30: peer groups for the New merchant tab (Selected peer KPIs), rebuilt from the pack's merchant-month records.
+    Main accounts (all their accounts added up) are grouped by their orders that month, over `months`, and by the main account's industry
+    (store.ind; "x" = no industry). Same rules as the Merchant Pricing Simulator's peers: rebuilding its own peers this way gave the same
+    orders, returns, ATO, flexship, insurance, next day and main-account counts in every group (checked 2026-12-30).
+    The order totals sit under one entry "*" (the per-plan split was only used by the old peer reference box)."""
+    bands = (store.get('peers') or {}).get('bands')
+    assert bands, 'the pack has no peer volume groups (store.peers.bands)'
+    F = {f: i for i, f in enumerate(store['fields'])}
+    acc = (store.get('ind') or {}).get('acc', {})
+    def band_of(o):
+        b = None
+        for i, (lo, hi) in enumerate(bands):
+            if lo <= o <= hi:
+                b = i
+        return b
+    data, mains = {}, {}
+    for mo in months:
+        by_main = {}
+        for sid, recs in store['m'].items():
+            r = recs.get(mo)
+            if not r:
+                continue
+            a = r['a']
+            t = by_main.setdefault(store['main'].get(sid) or sid, [0.0] * 9)
+            for i, k in enumerate(('orders', 'rto_orders', 'before_vat', 'cod_amt', 'ato_flag', 'flex_coll', 'ins_n', 'exp_n', 'ato_chg')):
+                t[i] += float(a[F[k]] or 0)
+        for m, t in by_main.items():
+            o = t[0]
+            b = band_of(o) if o > 0 else None
+            if b is None:
+                continue
+            c = acc.get(m)
+            key = (str(b), 'x' if c is None else str(c))
+            g = data.setdefault(key, [0.0] * 13)
+            g[0] += o; g[1] += t[1]; g[2] += t[2]; g[5] += t[3]; g[7] += t[4]; g[8] += t[5]; g[9] += t[6]; g[10] += t[7]; g[11] += t[8]; g[12] += 1
+            mains.setdefault(key, set()).add(m)
+    out = {}
+    for (b, c), g in data.items():
+        out.setdefault(b, {})[c] = {'mains': len(mains[(b, c)]), 'O': int(g[0]), 'plans': {'*': [round(x, 2) for x in g]}}
+    store['peers'] = {'asof': store.get('asof'), 'months': list(months), 'bands': bands, 'fields': PEER_FIELDS, 'data': out}
+    return sum(len(v) for v in out.values())
 
 
 def build(export_path, keep_ids=None, keep_months=None):
