@@ -26,6 +26,14 @@ def render(template, **kw):
 
 def sh(*a): subprocess.run([sys.executable, *map(str, a)], check=True, cwd=ROOT)
 
+def hierarchy(conn, month):
+    """Who reports to whom in the month: [role, name, manager, team] from public.commercial_monthly_targets (manager_name, team), for
+    scripts/build_org.py (data/commercial_monthly_targets_hierarchy_YYYY-MM.json). A past month keeps its own people, including people who
+    left since (KPI fix issue 10). Returns the file."""
+    rows = run(conn, "SELECT DISTINCT role, TRIM(employee_name), TRIM(manager_name), TRIM(team) FROM public.commercial_monthly_targets WHERE target_month = DATE '%s-01' AND role IS NOT NULL ORDER BY 1, 2" % month)
+    f = DATA / ('commercial_monthly_targets_hierarchy_%s.json' % month); json.dump(rows, open(f, 'w', encoding='utf-8'), ensure_ascii=False)
+    return f
+
 if __name__ == '__main__':
     ap = argparse.ArgumentParser(); ap.add_argument('--month', required=True, help='first day of the month, e.g. 2026-10-01'); ap.add_argument('--as-of', help='last day with data (default: yesterday)')
     a = ap.parse_args(); m0 = datetime.date.fromisoformat(a.month); asof = datetime.date.fromisoformat(a.as_of) if a.as_of else datetime.date.today() - datetime.timedelta(days=1)
@@ -38,6 +46,7 @@ if __name__ == '__main__':
     # 1) targets: public.commercial_monthly_targets (the hierarchy / teams / weights still come from the targets workbook: no table has them)
     save(run(conn, "SELECT target_month::varchar, employee_name, role, target_type, target_value, loaded_at::varchar FROM public.commercial_monthly_targets WHERE target_month = DATE '%s'" % a.month), T / 't.json')
     _tf = DATA / ('commercial_monthly_targets_db.json' if a.month[:7] == '2026-10' else 'commercial_monthly_targets_db_%s.json' % a.month[:7]); json.dump(json.load(open(T / 't.json'))['data']['rows'], open(_tf, 'w'), ensure_ascii=False)
+    hierarchy(conn, a.month[:7])
     _sm = os.environ['SALES_TARGETS_MONTH']
     if _sm != a.month[:7]:                     # the sales month's targets, when the table already has them (else build_org keeps this month's)
         json.dump(run(conn, "SELECT target_month::varchar, employee_name, role, target_type, target_value, loaded_at::varchar FROM public.commercial_monthly_targets WHERE target_month = DATE '%s-01'" % _sm), open(DATA / ('commercial_monthly_targets_db_%s.json' % _sm), 'w'), ensure_ascii=False)
@@ -55,7 +64,9 @@ if __name__ == '__main__':
     # 3b) sales cohorts (public.businesses / businesses_monthly_snapshot: see docs/DATA_SOURCES.md): new merchants (N), last month's new (C), reactivations (R)
     #     on the sales month: N = first pickup in [sw0, sw1), C = last sales month's new [spw0, sw0) (owner: snapshot of the month the cohort ended in, else live),
     #     R = back in [sw0, sw1) after no pickup in [spw0, sw0); every number counts from sw0 to the as-of day (at most the month end)
-    save(run(conn, render('pull_sales_cohorts.sql', **{'from': str(sw0), 'to': str(asof + datetime.timedelta(days=1)), 'new_from': str(sw0), 'new_to': str(sw1), 'prev_from': str(spw0), 'prev_to': str(sw0), 'snapshot': str((sw0 - datetime.timedelta(days=1)).replace(day=1))})), T / 'sales.json')
+    _smf = DATA / ('commercial_monthly_targets_db_%s.json' % _sm)
+    _pm = _sm if _smf.exists() and any(r[2] == 'Sales Manager' for r in json.load(open(_smf, encoding='utf-8'))) else a.month[:7]
+    save(run(conn, render('pull_sales_cohorts.sql', **{'from': str(sw0), 'to': str(asof + datetime.timedelta(days=1)), 'new_from': str(sw0), 'new_to': str(sw1), 'prev_from': str(spw0), 'prev_to': str(sw0), 'snapshot': str((sw0 - datetime.timedelta(days=1)).replace(day=1)), 'people_month': _pm})), T / 'sales.json')
     json.dump([r[:9] for r in json.load(open(T / 'sales.json'))['data']['rows']], open(DATA / 'sales_rows_fp.json', 'w'))
     #     the sales merchants in no AM portfolio and not VP-only join the roster as scope 'sales' (team leader / head / VP views)
     have = {r[0] for f in pages for r in json.load(open(f))['data']['rows']}
@@ -103,11 +114,16 @@ if __name__ == '__main__':
     if os.environ.get('HISTORY', '1') == '1':
         H = T / 'history'; H.mkdir(exist_ok=True); man = {'cur': {'am': m0.strftime('%B %Y'), 'sales': (sw1 - datetime.timedelta(days=1)).strftime('%B %Y')}, 'months': []}
         back = lambda d: (d - datetime.timedelta(days=1)).replace(day=1)
-        def tg(month):   # that month's targets ([] when the table has none: "no target")
-            f = H / ('t_%s.json' % month); json.dump(run(conn, "SELECT target_month::varchar, employee_name, role, target_type, target_value, loaded_at::varchar FROM public.commercial_monthly_targets WHERE target_month = DATE '%s-01'" % month), open(f, 'w'), ensure_ascii=False); return str(f)
+        def tg(month):   # that month's targets ([] when the table has none: "no target"), its people for scripts/render_sql.py and its hierarchy
+            rows = run(conn, "SELECT target_month::varchar, employee_name, role, target_type, target_value, loaded_at::varchar FROM public.commercial_monthly_targets WHERE target_month = DATE '%s-01'" % month)
+            f = H / ('t_%s.json' % month); json.dump(rows, open(f, 'w'), ensure_ascii=False)
+            if rows and month != a.month[:7]: json.dump(rows, open(DATA / ('commercial_monthly_targets_db_%s.json' % month), 'w'), ensure_ascii=False)   # AM / sales lists of that month (KPI fix issue 10)
+            if rows: hierarchy(conn, month)
+            return str(f)
+        hier = lambda month: str(DATA / ('commercial_monthly_targets_hierarchy_%s.json' % month)) if (DATA / ('commercial_monthly_targets_hierarchy_%s.json' % month)).exists() else None
         def sales_part(tag, s_asof, pages, d0, d1, n_months):   # sales cohorts of the sales month that ends on s_asof (its last day), + packs of the sales merchants in no AM portfolio
             qp, q0, qn = new_window(s_asof); q1 = s_asof + datetime.timedelta(days=1)   # the sales month of s_asof's calendar month
-            f = H / ('sales_%s.json' % tag); save(run(conn, render('pull_sales_cohorts.sql', **{'from': str(q0), 'to': str(q1), 'new_from': str(q0), 'new_to': str(qn), 'prev_from': str(qp), 'prev_to': str(q0), 'snapshot': str(back(q0)), 'owner_snapshot': str(s_asof.replace(day=1))})), f)
+            f = H / ('sales_%s.json' % tag); save(run(conn, render('pull_sales_cohorts.sql', **{'from': str(q0), 'to': str(q1), 'new_from': str(q0), 'new_to': str(qn), 'prev_from': str(qp), 'prev_to': str(q0), 'snapshot': str(back(q0)), 'owner_snapshot': str(s_asof.replace(day=1)), 'people_month': s_asof.strftime('%Y-%m')})), f)
             have = {r[0] for x in pages for r in json.load(open(x))['data']['rows']}; miss = sorted({r[2] for r in json.load(open(f))['data']['rows']} - have); extra = []
             for i in range(0, len(miss), 400):
                 e = H / ('s_%s_%d.json' % (tag, i)); save(run(conn, render('pull_roster_by_ids.sql', **{'from': str(d0), 'to': str(d1), 'limit': 1000, 'offset': 0, 'ids': miss[i:i + 400]})), e)
@@ -118,11 +134,12 @@ if __name__ == '__main__':
             json.dump([r[0] for r in run(conn, render('pull_prev_window_active.sql', **{'prev_from': str(hw0), 'from': str(hp0), 'new_from': str(hn0), 'to': str(h_asof)}))], open(f, 'w')); return str(f)
         if sw0 > m0:                                                    # sales month = next month: the AM month m0 as a sales month (new 25th-24th, counted to the as-of day, at most its last day)
             s_asof = asof; fs, extra = sales_part('cur', s_asof, pages, prev0, asof, m0.month)
-            man['months'].append(dict(key=m0.strftime('%Y-%m') + '-sales', am=None, sales=m0.strftime('%B %Y'), asOf=str(s_asof), salesAsOf=str(s_asof), targetsMonth=m0.strftime('%Y-%m'),
+            man['months'].append(dict(key=m0.strftime('%Y-%m') + '-sales', am=None, sales=m0.strftime('%B %Y'), asOf=str(s_asof), salesAsOf=str(s_asof), targetsMonth=m0.strftime('%Y-%m'), hierarchy=hier(m0.strftime('%Y-%m')),
                                       sources=[dict(file=x, daily0=str(prev0), months=m0.month) for x in pages] + extra, salesRows=fs, pwa=pwa('cur', s_asof), targets=tg(m0.strftime('%Y-%m'))))
         hm = m0
         for k in range(3):
             hm = back(hm); h_end = hm.replace(day=calendar.monthrange(hm.year, hm.month)[1]); h_prev0 = back(hm); tag = hm.strftime('%Y-%m'); hp, off = [], 0
+            t_file = tg(tag)                                           # first: that month's people decide its AM portfolios
             while True:                                                # AM portfolios at the end of that month (public.businesses_monthly_snapshot)
                 rows = run(conn, render('pull_roster_history.sql', **{'owner_month': str(hm), 'from': str(h_prev0), 'to': str(h_end), 'limit': 1700, 'offset': off}).replace('__AM_LIST__', aml))
                 f = H / ('r_%s_%d.json' % (tag, len(hp))); save(rows, f); hp.append(str(f))
@@ -131,7 +148,7 @@ if __name__ == '__main__':
             fs, extra = sales_part(tag, h_end, hp, h_prev0, h_end, hm.month)   # sales month = the same calendar month, complete on its last day
             show_sales = k < (2 if sw0 > m0 else 3)                    # the sales views list 3 past sales months in all
             man['months'].append(dict(key=tag, am=hm.strftime('%B %Y'), sales=hm.strftime('%B %Y') if show_sales else None, asOf=str(h_end), salesAsOf=str(h_end), targetsMonth=tag,
-                                      sources=[dict(file=x, daily0=str(h_prev0), months=hm.month) for x in hp] + extra, salesRows=fs, pwa=pwa(tag, h_end), targets=tg(tag)))
+                                      sources=[dict(file=x, daily0=str(h_prev0), months=hm.month) for x in hp] + extra, salesRows=fs, pwa=pwa(tag, h_end), targets=t_file, hierarchy=hier(tag)))
         json.dump(man, open(H / 'manifest.json', 'w'), indent=1)
         sh(S / 'build_history.py', '--manifest', H / 'manifest.json')
     sh(S / 'assemble.py')
