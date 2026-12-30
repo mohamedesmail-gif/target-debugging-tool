@@ -8,12 +8,13 @@
     "assemble": "python3 scripts/assemble.py",
     "bundle:test": "esbuild dist/target_tracker.jsx --bundle --format=esm --loader:.jsx=jsx --outfile=dist/bundle.mjs --external:react --external:react-dom --external:lucide-react --log-level=error",
     "check:scripts": "python3 -m py_compile scripts/*.py",
-    "test": "npm run check:scripts && python3 tests/new_window.py && python3 tests/test_refresh_live.py && npm run assemble && npm run bundle:test && python3 tests/month_map.py && node tests/.smoke_run.mjs && node tests/month_filter.mjs && node tests/live.mjs fresh && node tests/live.mjs snapshot && node tests/live.mjs none && node tests/live_owner.mjs && node tests/pricing.mjs && node tests/simulator.mjs && node tests/xlsx_export.mjs",
+    "test": "npm run check:scripts && npm run test:unit && python3 tests/new_window.py && python3 tests/test_refresh_live.py && npm run assemble && npm run bundle:test && python3 tests/month_map.py && node tests/.smoke_run.mjs && node tests/month_filter.mjs && node tests/live.mjs fresh && node tests/live.mjs snapshot && node tests/live.mjs none && node tests/live_owner.mjs && node tests/pricing.mjs && node tests/simulator.mjs && node tests/xlsx_export.mjs",
     "test:pricing": "node tests/pricing.mjs && node tests/simulator.mjs",
     "build:pricing": "python3 scripts/build_pricing.py",
     "web:dev": "npm run assemble && vite web --host",
     "web:build": "npm run assemble && vite build web",
-    "web:preview": "vite preview web --host"
+    "web:preview": "vite preview web --host",
+    "test:unit": "node tests/kpi.mjs && python3 tests/test_periods_closed.py && python3 tests/test_refresh_live.py"
   },
   "dependencies": {
     "lucide-react": "^0.383.0",
@@ -29,5 +30,7 @@
   "optionalDependencies": {
     "@resvg/resvg-js": "^2.6.2"
   },
-  "engines": { "node": ">=18" }
+  "engines": {
+    "node": ">=18"
+  }
 }

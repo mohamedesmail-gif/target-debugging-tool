@@ -32,3 +32,10 @@ def sales_month_end(cohort_end):
 def working_days(d0, d1):
     """Working days from d0 to d1, both included (Fridays excluded)."""
     return sum(1 for i in range((d1 - d0).days + 1) if (d0 + datetime.timedelta(days=i)).weekday() != 4)
+
+
+def same_days(asof_d):
+    """The same days of last month: day 1 to the same day number, cut at last month's end when it is shorter (31 Dec -> 1-30 Nov).
+    Returns (first day, last day) of last month's window."""
+    cur0 = asof_d.replace(day=1); prev_end = cur0 - datetime.timedelta(days=1); prev0 = prev_end.replace(day=1)
+    return prev0, prev0 + datetime.timedelta(days=min(asof_d.day, prev_end.day) - 1)

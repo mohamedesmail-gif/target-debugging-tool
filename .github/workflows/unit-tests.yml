@@ -1,0 +1,20 @@
+# Unit tests on every pull request (2026-12-30, KPI fix section 7). They use made-up data only: no warehouse, no private data pack.
+# A failing test blocks the merge when the branch protection of main requires this check.
+name: unit-tests
+on:
+  pull_request:
+  push:
+    branches: [main]
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - name: Python files compile
+        run: python -m py_compile scripts/*.py jobs/*.py
+      - name: KPI formulas, periods, closed months, live feed
+        run: npm run test:unit

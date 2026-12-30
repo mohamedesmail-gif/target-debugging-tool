@@ -19,7 +19,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from build_org import ams as ORG_AMS, sales as ORG_SALES, SALES_TARGETS_MONTH
 DATA = pathlib.Path(__import__('os').environ['TT_DATA_DIR']) if __import__('os').environ.get('TT_DATA_DIR') else pathlib.Path(__file__).resolve().parents[1] / 'data'   # TT_DATA_DIR: another data folder (past months: data/history/<YYYY-MM>)
 SEG_OF_TEAM = {'Growth - General Trade': 'Growth-General-Trade', 'Startups': 'Startups', 'Growth - Cosmatics': 'Growth-Cosmetics', 'Growth - Fashion': 'Growth-Fashion', 'Key': 'Key-Account'}
-from periods import new_window, sales_window, sales_month_end, working_days   # the period rules (scripts/periods.py)
+from periods import new_window, sales_window, sales_month_end, working_days, same_days   # the period rules (scripts/periods.py)
 
 def sales_month_info(asof_d, sales_asof=None):
     """Dates and working days of the sales month that holds the as-of day (used by every sales view).
@@ -92,7 +92,7 @@ def build(asof, elapsed, full, month, rows):
             sales_extra.append(m)
         else:
             by_am.setdefault(am, []).append(m)
-    n = min(asof_d.day, prev_len)                                      # days of the month so far = days compared in the previous month (at most all of last month)
+    n = (same_days(asof_d)[1] - prev0).days + 1                        # days compared in the previous month: the same day numbers, at most all of last month (scripts/periods.py)
     wd_ptd = n - sum(1 for i in range(n) if (prev0 + datetime.timedelta(days=i)).weekday() == 4)   # working days (no Fridays) of the same days last month
     ams = {}
     for a in ORG_AMS:
