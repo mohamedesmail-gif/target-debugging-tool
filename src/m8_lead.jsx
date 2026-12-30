@@ -41,15 +41,31 @@ analyzeAm({ target: 0, base: ((DATA.salesExtra || {}).merchants || []).length, m
 });
 const LEAD_BY_ID = new Map(LEAD_ROWS.concat(LEAD_EXTRA_ROWS, SALES_EXTRA_ROWS).map((r) => [r.id, r]));
 
-// The merchants a view counts. "Pickups so far" (target card) and "Total pickups" (Activity analysis) use this same set (from 1 Dec 2026):
-//   VP: every business in the data (AM portfolios, sales reps' merchants, Box, no segment, the five segments with no AM, other segments);
-//   head / team leader: the portfolios of its AMs + the merchants of its sales reps (new, last month's new, reactivations), wherever they sit;
-//   AM: its portfolio. Each merchant once. viaSales: merchant id -> the sales rep it came with (when not in one of the view's AM portfolios).
+// Each merchant counts once in the team totals (KPI fix issue 16): with its AM's team when it is in an AM portfolio, else with the team of the
+// sales rep it came with (this calendar month's sales month first, then the current one), else in its VP group (Box, No segment, No AM,
+// Other segments). So the VP team table adds up: teams + groups = the VP total.
+const LEAD_SALES_OWNER = new Map();   // merchant id (outside the AM portfolios) -> the sales rep (calendar-month entity)
+const leadLists = (x) => (x.newList || []).concat(x.reactList || [], x.cohortList || []);
+ORG_CAL_SALES.forEach((x) => leadLists(x).forEach((l) => { if (!LEAD_ROSTER.has(l[0]) && !LEAD_SALES_OWNER.has(l[0])) LEAD_SALES_OWNER.set(l[0], x); }));
+ORG.sales.forEach((x) => leadLists(x).forEach((l) => { if (!LEAD_ROSTER.has(l[0]) && !LEAD_SALES_OWNER.has(l[0])) LEAD_SALES_OWNER.set(l[0], ORG_CAL_SALES_BY_ID[x.id] || x); }));
+SALES_EXTRA_ROWS.forEach((r) => { if (!LEAD_SALES_OWNER.has(r.id)) { const x = ORG_CAL_SALES.find((y) => y.name === r.salesRep); if (x) LEAD_SALES_OWNER.set(r.id, x); } });
+const LEAD_GROUP_ROWS = LEAD_EXTRA_ROWS.filter((r) => !LEAD_SALES_OWNER.has(r.id));   // VP groups: merchants of no AM portfolio and no sales rep
+
+// The merchants a view counts:
+//   VP          every merchant in the data (company total);
+//   head        its AMs' portfolios + the merchants of its sales reps that are in no AM portfolio (each merchant once across the heads);
+//   team leader its AMs' portfolios + every merchant of its sales reps (new, last month's new, reactivated), also those now in an AM portfolio;
+//   AM          its portfolio;  sales rep  its merchants (new, last month's new, reactivated).
+// viaSales: merchant id -> the sales rep it came with (when it is not in one of the view's AM portfolios).
 function leadScopeRows(kind, ent) {
   const mem = orgMembers(kind, ent), names = new Set(mem.ams.map((a) => a.name));
   const rows = LEAD_ROWS.filter((r) => names.has(r.amName)), seen = new Set(rows.map((r) => r.id)), viaSales = new Map();
-  mem.sales.forEach((s) => (s.newList || []).concat(s.cohortList || [], s.reactList || []).forEach((x) => { const r = LEAD_BY_ID.get(x[0]); if (r && !seen.has(r.id)) { rows.push(r); seen.add(r.id); viaSales.set(r.id, s); } }));
-  if (kind === "vp") LEAD_ROWS.concat(LEAD_EXTRA_ROWS, SALES_EXTRA_ROWS).forEach((r) => { if (!seen.has(r.id)) { rows.push(r); seen.add(r.id); } });
+  const add = (r, x) => { if (r && !seen.has(r.id)) { rows.push(r); seen.add(r.id); if (x) viaSales.set(r.id, x); } };
+  if (kind === "head") {
+    const ids = new Set(mem.sales.map((x) => x.id));
+    LEAD_SALES_OWNER.forEach((x, id) => { if (ids.has(x.id)) add(LEAD_BY_ID.get(id), x); });
+  } else mem.sales.forEach((x) => leadLists(x).forEach((l) => add(LEAD_BY_ID.get(l[0]), x)));
+  if (kind === "vp") LEAD_ROWS.concat(LEAD_EXTRA_ROWS, SALES_EXTRA_ROWS).forEach((r) => add(r));
   return { mem, rows, viaSales };
 }
 const LEAD_SCOPE_PICKED = new Map();
@@ -506,7 +522,7 @@ function LeadTabs({ items, active, onChange, label }) {
 function TLPanel({ tl, nav, withCards = true }) {
   const [mem, setMem] = useState("");
   const sc = useMemo(() => orgScore("tl", tl), [tl]);
-  const ams = ORG.ams.filter((a) => a.tlId === tl.id), sales = ORG.sales.filter((x) => x.tlId === tl.id);
+  const ams = ORG.ams.filter((a) => a.tlId === tl.id), sales = ORG_CAL_SALES.filter((x) => x.tlId === tl.id);   // this calendar month's sales month
   const am = mem.startsWith("a:") ? ams.find((a) => a.name === mem.slice(2)) : null, sl = mem.startsWith("s:") ? sales.find((x) => x.id === mem.slice(2)) : null;
   return (
     <div>
@@ -527,7 +543,7 @@ function TLPanel({ tl, nav, withCards = true }) {
 // head: own cards, then Totals and one tab per team leader
 function HeadPanel({ head, nav }) {
   const tls = ORG.tls.filter((t) => t.headId === head.id);
-  const direct = ORG.sales.filter((x) => x.headId === head.id && !x.tlId);
+  const direct = ORG_CAL_SALES.filter((x) => x.headId === head.id && !x.tlId);
   const [sub, setSub] = useState("totals");
   const sc = useMemo(() => orgScore("head", head), [head]);
   const items = [["totals", "Totals"], ...tls.map((t) => ["t:" + t.id, t.name]), ...(direct.length ? [["direct", "Direct sales"]] : [])];
