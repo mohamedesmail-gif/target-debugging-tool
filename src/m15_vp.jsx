@@ -8,9 +8,10 @@
 // days of last month, prevPicked, monthly, lastActivity, standing), DATA.prevOrg (scripts/assemble.py: last month's ASP and retention).
 // ============================================================================
 const VP_TEAMS5 = ["Key", "Growth - Fashion", "Growth - Cosmatics", "Growth - General Trade", "Startups"].filter((t) => LEAD_HEAD_BY_TEAM[t]);
-// 2026-12-19: Box and No segment as two more filters (VP-only groups of merchants outside the five teams, with pickups this month).
+// VP-only groups: the merchants of no AM portfolio and no sales rep (LEAD_GROUP_ROWS, m8_lead.jsx), active last month or this month.
+// 2026-12-30 (issue 16): No AM and Other segments are rows too, so the five teams + the groups add up to the VP total.
 // They have no targets and no AMs or sales reps, so their cards show actuals only and sections 3 and 4 have nothing for them.
-const VP_GROUPS = ["Box", "No segment"].filter((g) => LEAD_EXTRA_ROWS.some((r) => r.seg === g));
+const VP_GROUPS = ["Box", "No segment", "No AM", "Other segments"].filter((g) => LEAD_GROUP_ROWS.some((r) => r.seg === g));
 const VP_TEAMS = VP_TEAMS5.concat(VP_GROUPS);
 const vpIsGroup = (t) => VP_GROUPS.includes(t);
 const VP_TEAM_LABEL = (t) => (t === "all" ? "All teams" : LEAD_TAB_LABEL[t] || t);
@@ -25,7 +26,7 @@ const vpPct = (v, d = 1) => (v == null || Number.isNaN(v) ? "—" : fmt(v * 100,
 function vpScope(team) {
   if (team === "all") return { sc: orgScore("vp", LEAD_VP_ENT), rows: leadScopeRows("vp", LEAD_VP_ENT).rows, mem: orgMembers("vp", LEAD_VP_ENT), prev: VP_PREV && VP_PREV.vp };
   if (vpIsGroup(team)) {
-    const rows = LEAD_EXTRA_ROWS.filter((r) => r.seg === team), pk = rows.reduce((x, m) => x + (m.mtd || 0), 0);
+    const rows = LEAD_GROUP_ROWS.filter((r) => r.seg === team), pk = kpiPickups(rows);
     const R = rows.reduce((x, m) => x + (m.rev || 0), 0), D = rows.reduce((x, m) => x + (m.dl || 0), 0);
     return { group: true, sc: { pickups: { actual: pk, target: 0 }, asp: { actual: D ? R / D : null, target: null }, retention: null }, rows, mem: { ams: [], sales: [] }, prev: null };
   }
@@ -49,15 +50,15 @@ const VP_ACT = [
   ["fresh", "Fresh churn", COLORS.purple, "Picked up last month, no pickup yet this month. Pickups: their pickups in the same days of last month, lost."],
   ["churned", "Churned", COLORS.slate, "No pickup last month and none yet this month (picked up before). Pickups: their last active month, scaled to the working days gone this month, lost."],
 ];
+// one activity rule for every view (src/kpi.js kpiActivity, issue 14): average per working day this month vs the same days of last month, 15% limit
 function vpGroupOf(r) {
-  if (r.standing === "Churned") return (r.prevPicked || 0) > 0 ? "fresh" : "churned";
-  if (r.standing !== "Grower" && r.standing !== "Dropper" && r.standing !== "Stable") return null;   // new, reactivation, not activated yet
-  if ((r.mtd || 0) > 0 && r.lastActivity && r.lastActivity < VP_STOP_FROM && r.lastActivity >= VP_DAY30) return "stopper";
-  return r.standing === "Grower" ? "grower" : r.standing === "Dropper" ? "dropper" : null;
+  return kpiActivity({ cur: r.mtd || 0, prev: r.ptd || 0, wdCur: DATA.wdElapsed, wdPrev: DATA.wdPtd, prevMonth: r.prevPicked || 0, before: !!r.lastActivity || (r.lastPk || 0) > 0,
+    lastActivity: r.lastActivity, stopFrom: VP_STOP_FROM, day30: VP_DAY30, isNew: !!(r.newThisMonth || r.reactivated) });
 }
 function vpVolOf(r, g) {
   if (g === "fresh") return -(r.ptd || 0);
   if (g === "churned") {
+    if (r.lastPk) return -r.lastPk * VP_PACE;   // parcels_picked of its last active month (scripts/build_tracker_data.py)
     for (let i = VP_MONTH_KEYS.length - 1; i >= 0; i--) { const v = (r.monthly || {})[VP_MONTH_KEYS[i]] || 0; if (v > 0) return -v * VP_PACE; }
     return 0;
   }
@@ -65,7 +66,7 @@ function vpVolOf(r, g) {
 }
 function vpActivity(rows) {
   const o = {}; VP_ACT.forEach(([k]) => (o[k] = { n: 0, v: 0 }));
-  rows.forEach((r) => { const g = vpGroupOf(r); if (g) { o[g].n++; o[g].v += vpVolOf(r, g); } });
+  rows.forEach((r) => { const g = vpGroupOf(r); if (g && o[g]) { o[g].n++; o[g].v += vpVolOf(r, g); } });   // Stable and New or back are not shown here
   return o;
 }
 
@@ -123,7 +124,8 @@ function VpTable({ head, children, testid, minWidth = 560 }) {
   );
 }
 const vpStatus = (actual, target) => leadStanding(actual, target, 1, false);
-const vpRun = (actual) => (DATA.wdElapsed ? actual + (actual / DATA.wdElapsed) * Math.max(0, DATA.wdFull - DATA.wdElapsed) : actual);   // pickups so far + average per working day x working days left
+// run rate (src/kpi.js): the calendar month's working days; a sales rep (sales = true) the working days of this month's sales month (issue 13)
+const vpRun = (actual, sales) => (sales ? kpiRunRate(actual, CAL_SALES_M.wdElapsed, CAL_SALES_M.wdFull) : kpiRunRate(actual, DATA.wdElapsed, DATA.wdFull));
 const vpStatusChip = (st) => (st ? <VpChip text={st.status} good={st.status === "Achieved" || st.status === "On track"} warn={st.status === "At risk"} /> : null);
 
 // ============================================================================
@@ -145,7 +147,7 @@ function leadHomeCtx(kind, ent) {
     const tls = ORG.tls.filter((t) => t.headId === ent.id);
     const prev = VP_PREV && VP_PREV.teams && VP_PREV.teams[ent.team];
     // people of the head with no team leader ("Directly under the head"): their AM portfolios and sales reps' merchants, actuals only (no target row)
-    const dAms = ORG.ams.filter((a) => a.headId === ent.id && !a.tlId), dSales = ORG.sales.filter((x) => x.headId === ent.id && !x.tlId);
+    const dAms = ORG.ams.filter((a) => a.headId === ent.id && !a.tlId), dSales = ORG_CAL_SALES.filter((x) => x.headId === ent.id && !x.tlId);
     const direct = dAms.length + dSales.length > 0 ? (() => {
       const rows = [], seen = new Set(), add = (r) => { if (r && !seen.has(r.id)) { seen.add(r.id); rows.push(r); } };
       dAms.forEach((a) => LEAD_ROWS.filter((r) => r.amName === a.name).forEach(add));
@@ -157,7 +159,7 @@ function leadHomeCtx(kind, ent) {
       id: "head", keys: ["all"].concat(tls.map((t) => t.id), direct ? ["direct"] : []), groups: tls.map((t) => t.id).concat(direct ? ["direct"] : []), isGroup: () => false, watch: true,
       label: (k) => (k === "all" ? "All team leaders" : k === "direct" ? "Directly under the head" : (ORG_TL[k] || {}).name || k),
       scope: (k) => (k === "all" ? { sc: orgScore("head", ent), rows: leadScopeRows("head", ent).rows, mem: orgMembers("head", ent), prev }
-        : k === "direct" ? direct : { sc: orgScore("tl", ORG_TL[k]), rows: leadScopeRows("tl", ORG_TL[k]).rows, mem: orgMembers("tl", ORG_TL[k]), prev: null }),
+        : k === "direct" ? direct : { sc: orgScore("tl", ORG_TL[k]), rows: leadScopeRows("tl", ORG_TL[k]).rows, mem: orgMembers("tl", ORG_TL[k]), prev: VP_PREV && VP_PREV.tls ? VP_PREV.tls[ORG_TL[k].name] || null : null }),
       unitOf: (x) => x.e.tlId || "direct", inScope: (x) => x.e.headId === ent.id, chipLabel: "Team leader",
       open: (k, nav) => (k === "direct" || !nav || !nav.can.tl(k) ? null : { label: "Open the team leader view for " + ORG_TL[k].name, go: () => nav.go("tl", k) }),
       chipInfo: "Filters sections 1 to 5. All team leaders = the whole team of the head. Live always shows the whole team.",
@@ -165,14 +167,15 @@ function leadHomeCtx(kind, ent) {
   }
   const mem = orgMembers("tl", ent);
   const keys = mem.ams.map((a) => "am:" + a.name).concat(mem.sales.map((s) => "s:" + s.id));
-  const byKey = (k) => (k.startsWith("am:") ? ORG_AM[k.slice(3)] : ORG.sales.find((s) => "s:" + s.id === k));
+  const byKey = (k) => (k.startsWith("am:") ? ORG_AM[k.slice(3)] : ORG_CAL_SALES.find((s) => "s:" + s.id === k));   // this calendar month's sales month
   return {
     id: "tl", entId: ent.id, keys: ["all"].concat(keys), groups: ["all"], isGroup: () => false, watch: true, reports: true,
     label: (k) => (k === "all" ? "Whole team" : (byKey(k) || {}).name + (k.startsWith("s:") ? " (sales)" : "")),
     scope: (k) => {
-      if (k === "all") return { sc: orgScore("tl", ent), rows: leadScopeRows("tl", ent).rows, mem, prev: null };
+      // last month's closed figures (scripts/closed_month.py): the team leader, or the AM picked; a sales rep has none (issue 17)
+      if (k === "all") return { sc: orgScore("tl", ent), rows: leadScopeRows("tl", ent).rows, mem, prev: VP_PREV && VP_PREV.tls ? VP_PREV.tls[ent.name] || null : null };
       const e = byKey(k), am = k.startsWith("am:");
-      return { sc: orgScore(am ? "am" : "sales", e), rows: leadScopeRows(am ? "am" : "sales", e).rows, mem: am ? { ams: [e], sales: [] } : { ams: [], sales: [e] }, prev: null, sales: !am };
+      return { sc: orgScore(am ? "am" : "sales", e), rows: leadScopeRows(am ? "am" : "sales", e).rows, mem: am ? { ams: [e], sales: [] } : { ams: [], sales: [e] }, prev: am && VP_PREV && VP_PREV.ams ? VP_PREV.ams[e.name] || null : null, sales: !am };
     },
     unitOf: () => "all", inScope: (x) => x.e.tlId === ent.id, chipLabel: "Person",
     open: (k, nav) => { if (!nav) return null; const e = byKey(k); if (!e) return null;
@@ -181,17 +184,23 @@ function leadHomeCtx(kind, ent) {
     chipInfo: "Filters sections 1 to 5: the whole team, one account manager or one sales rep (a sales rep's pickups are new pickups of the sales month). Live always shows the whole team.",
   };
 }
-const vpMerchStats = (rows) => ({ n: rows.length, active: rows.filter((m) => (m.mtd || 0) > 0).length, prevActive: rows.filter((m) => (m.prevPicked || 0) > 0).length });
+const vpMerchStats = (rows) => ({ n: rows.length, active: kpiActive(rows), prevActive: kpiActive(rows, "prevPicked") });   // src/kpi.js
 
 // ---- 1 · Where we stand ----
 function VpTargets({ ctx, team, onTeam }) {
   const S = useMemo(() => ctx.scope(team), [ctx, team]);
   const all = useMemo(() => ctx.keys.map((t) => ({ t, ...ctx.scope(t) })), [ctx]);
   const p = S.sc.pickups, a = S.sc.asp, r = S.sc.retention;
-  const ptd = S.rows.reduce((x, m) => x + (m.ptd || 0), 0), prevFull = S.rows.reduce((x, m) => x + (m.prevPicked || 0), 0);
-  const st = leadStanding(p.actual, p.target, 1, !!S.sales), ach = p.target ? p.actual / p.target : null, run = vpRun(p.actual);
-  const pa = S.prev && S.prev.asp, pr = S.prev && S.prev.retention;
+  // last month (src/kpi.js): the same merchants of the view (today's portfolio), the same days and the full month. A sales rep's new merchants
+  // have no last month to compare with: "—" (issue 2). Closed <month>: that month's own figures (scripts/closed_month.py, issues 9 and 17).
+  const ptd = S.sales ? null : kpiSameDays(S.rows), prevFull = S.sales ? null : kpiPrevFull(S.rows);
+  const st = leadStanding(p.actual, p.target, 1, !!S.sales), ach = p.target ? p.actual / p.target : null, run = vpRun(p.actual, !!S.sales);
+  const pa = S.prev && S.prev.asp, pr = S.prev && S.prev.retention, pp = S.prev && S.prev.pickups;
   const M = vpMerchStats(S.rows);
+  const isVp = ctx.id === "vp" && team === "all";
+  // ASP and retention are measured on the AM portfolios of the view: last month for the same merchants (today's portfolio)
+  const amNames = new Set(((S.mem && S.mem.ams) || []).map((x) => x.name)), amRows = S.rows.filter((m) => amNames.has(m.amName) && !m.vpOnly && !m.salesOnly);
+  const paToday = kpiAsp(amRows, "pRev", "pDlv"), prToday = kpiRetention(amRows, "prev2Picked", "prevPicked"), aspAll = kpiAsp(S.rows);
   const tone = (d) => (d == null ? undefined : d >= 0 ? COLORS.teal : COLORS.coral);
   const scopeWord = ctx.id === "vp" ? "every merchant of the view (AM portfolios, sales reps' merchants" + (team === "all" ? ", and for the VP Box, no segment and other segments" : "") + ")" : "the portfolios of the view's AMs and the merchants of its sales reps";
   return (
@@ -205,16 +214,17 @@ function VpTargets({ ctx, team, onTeam }) {
               <div style={{ position: "absolute", top: -4, bottom: -4, left: VP_PACE * 100 + "%", width: 2, background: COLORS.text }} />
             </div>) : null}
           <div style={VP_FACTS}>
-            <VpFact label={VP_PREV_NAME + ", same days"} value={fmt(ptd)} />
-            <VpFact label="Change" value={vpSign(p.actual - ptd) + (ptd ? " (" + vpSign(((p.actual / ptd) - 1) * 100, 1) + "%)" : "")} tone={tone(p.actual - ptd)} />
-            <VpFact label={VP_PREV_NAME + ", full month"} value={fmt(prevFull)} />
+            <VpFact label={VP_PREV_NAME + ", same days"} value={ptd == null ? "—" : fmt(ptd)} />
+            <VpFact label="Change" value={ptd == null ? "—" : vpSign(p.actual - ptd) + (ptd ? " (" + vpSign(kpiChangePct(p.actual, ptd), 1) + "%)" : "")} tone={ptd == null ? undefined : tone(p.actual - ptd)} />
+            <VpFact label={VP_PREV_NAME + ", full month"} value={prevFull == null ? "—" : fmt(prevFull)} />
+            {!isVp && pp != null ? <VpFact label={"Closed " + VP_PREV_NAME} value={fmt(pp)} /> : null}
           </div>
         </VpCard>
-        <VpCard testid="vp-runrate" label="Run rate" chip={prevFull ? <VpChip text={run >= prevFull ? "Above " + VP_PREV_NAME : "Below " + VP_PREV_NAME} good={run >= prevFull} /> : null} value={fmt(run, 0)} unit={"vs " + fmt(prevFull) + " in " + VP_PREV_NAME}
+        <VpCard testid="vp-runrate" label="Run rate" chip={prevFull ? <VpChip text={run >= prevFull ? "Above " + VP_PREV_NAME : "Below " + VP_PREV_NAME} good={run >= prevFull} /> : null} value={fmt(run, 0)} unit={prevFull == null ? (S.sales ? "sales month " + CAL_SALES_M.label : "") : "vs " + fmt(prevFull) + " in " + VP_PREV_NAME}
           info={"Run rate = pickups so far + average pickups per working day so far × working days left (" + Math.max(0, DATA.wdFull - DATA.wdElapsed) + " of " + DATA.wdFull + "). It is where the month ends at today's pace. Compared with the same merchants' pickups in all of " + VP_PREV_NAME + " (full month). Equal to pickups so far once the month is over."}>
           <div style={VP_FACTS}>
-            <VpFact label={VP_PREV_NAME + ", full month"} value={fmt(prevFull)} />
-            <VpFact label="Change" value={prevFull ? vpSign(run - prevFull) + " (" + vpSign((run / prevFull - 1) * 100, 1) + "%)" : "—"} tone={prevFull ? tone(run - prevFull) : undefined} />
+            <VpFact label={VP_PREV_NAME + ", full month"} value={prevFull == null ? "—" : fmt(prevFull)} />
+            <VpFact label="Change" value={prevFull ? vpSign(run - prevFull) + " (" + vpSign(kpiChangePct(run, prevFull), 1) + "%)" : "—"} tone={prevFull ? tone(run - prevFull) : undefined} />
             <VpFact label="Of monthly target" value={p.target ? vpPct(run / p.target, 1) : "no target"} />
           </div>
         </VpCard>
@@ -226,27 +236,29 @@ function VpTargets({ ctx, team, onTeam }) {
             <VpFact label="Change" value={vpSign(M.active - M.prevActive)} tone={tone(M.active - M.prevActive)} />
           </div>
         </VpCard>
-        <VpCard testid="vp-asp" label="ASP" chip={a.target && a.actual != null ? <VpChip text={a.actual >= a.target ? "Above target" : "Below target"} good={a.actual >= a.target} /> : null} value={a.actual == null ? "—" : fmt(a.actual, 1)} unit={a.target ? "target " + fmt(a.target, 1) : "no target"}
-          info={ORG_INFO.asp + " " + VP_PREV_NAME + ": the ASP of " + VP_PREV_NAME + " from that month's scorecard."}>
+        <VpCard testid="vp-asp" label={isVp ? "ASP (AM portfolios)" : "ASP"} chip={a.target && a.actual != null ? <VpChip text={a.actual >= a.target ? "Above target" : "Below target"} good={a.actual >= a.target} /> : null} value={a.actual == null ? "—" : fmt(a.actual, 1)} unit={a.target ? "target " + fmt(a.target, 1) : "no target"}
+          info={ORG_INFO.asp + (isVp ? " The main number counts the AM portfolios (the ASP target is theirs); All merchants counts every merchant of the company." : "") + " " + VP_PREV_NAME + ", same days: the same merchants in the same days of " + VP_PREV_NAME + " (today's portfolio). Closed " + VP_PREV_NAME + ": that month's own figure, with that month's portfolios."}>
           <div style={VP_FACTS}>
             <VpFact label="vs target" value={a.target && a.actual != null ? vpSign(a.actual - a.target, 1) : "—"} tone={a.target && a.actual != null ? tone(a.actual - a.target) : undefined} />
-            <VpFact label={VP_PREV_NAME} value={pa == null ? "—" : fmt(pa, 1)} />
+            {isVp ? <VpFact label="All merchants" value={aspAll == null ? "—" : fmt(aspAll, 1)} /> : <VpFact label={VP_PREV_NAME + ", same days"} value={paToday == null ? "—" : fmt(paToday, 1)} />}
+            <VpFact label={"Closed " + VP_PREV_NAME} value={pa == null ? "—" : fmt(pa, 1)} />
             <VpFact label="Change" value={pa == null || a.actual == null ? "—" : vpSign(a.actual - pa, 1)} tone={pa == null || a.actual == null ? undefined : tone(a.actual - pa)} />
           </div>
         </VpCard>
         <VpCard testid="vp-retention" label="Retention rate" chip={r && r.target != null ? <VpChip text={r.actual >= r.target ? "Above target" : "Below target"} good={r.actual >= r.target} /> : null} value={r ? vpPct(r.actual) : "—"} unit={r && r.target != null ? "target " + vpPct(r.target) : "no target"}
-          info={ORG_INFO.retention + " " + VP_PREV_NAME + ": the retention of " + VP_PREV_NAME + " from that month's scorecard. Provisional until month end."}>
+          info={ORG_INFO.retention + " " + VP_PREV_NAME + ": the same merchants (today's portfolio), active two months ago and again last month. Closed " + VP_PREV_NAME + ": that month's own figure, with that month's portfolios. Provisional until month end."}>
           <div style={VP_FACTS}>
             <VpFact label="vs target" value={r && r.target != null ? vpSign((r.actual - r.target) * 100, 1) + " pt" : "—"} tone={r && r.target != null ? tone(r.actual - r.target) : undefined} />
-            <VpFact label={VP_PREV_NAME} value={pr == null ? "—" : vpPct(pr)} />
+            <VpFact label={VP_PREV_NAME} value={prToday == null ? "—" : vpPct(prToday.actual)} />
+            <VpFact label={"Closed " + VP_PREV_NAME} value={pr == null ? "—" : vpPct(pr)} />
             <VpFact label="Change" value={pr == null || !r ? "—" : vpSign((r.actual - pr) * 100, 1) + " pt"} tone={pr == null || !r ? undefined : tone(r.actual - pr)} />
           </div>
         </VpCard>
       </div>
       <VpTable testid="vp-team-targets" head={[ctx.chipLabel, "Pickups so far", "Of target", VP_PREV_NAME + ", same days", "Change", "Run rate vs " + VP_PREV_NAME + " full month", "Total portfolio", "Active merchants", "ASP vs target", "Retention vs target"]} minWidth={720}>
         {all.map((x) => {
-          const pp = x.sc.pickups, aa = x.sc.asp, rr = x.sc.retention, s2 = leadStanding(pp.actual, pp.target, 1, !!x.sales), pt = x.rows.reduce((q, m) => q + (m.ptd || 0), 0);
-          const pf = x.rows.reduce((q, m) => q + (m.prevPicked || 0), 0), rn = vpRun(pp.actual), mm = vpMerchStats(x.rows);
+          const pp = x.sc.pickups, aa = x.sc.asp, rr = x.sc.retention, s2 = leadStanding(pp.actual, pp.target, 1, !!x.sales), pt = x.sales ? 0 : kpiSameDays(x.rows);
+          const pf = x.sales ? 0 : kpiPrevFull(x.rows), rn = vpRun(pp.actual, !!x.sales), mm = vpMerchStats(x.rows);   // a sales rep: sales-month run rate, no last month (issues 2, 13)
           const sel = x.t === team;
           return (
             <tr key={x.t} style={{ background: sel ? COLORS.slateDim : undefined }}>
@@ -302,10 +314,10 @@ function VpActivity({ ctx, team }) {
 
 // ---- 3 · Sales & AMs ----
 function vpPeople(kind) {
-  const list = kind === "am" ? ORG.ams : ORG.sales;
+  const list = kind === "am" ? ORG.ams : ORG_CAL_SALES;   // this calendar month's sales month
   return list.map((e) => {
     const sc = orgScore(kind === "am" ? "am" : "sales", e), p = sc.pickups, st = vpStatus(p.actual, p.target);
-    const pace = p.target ? p.actual / (p.target * (kind === "am" ? VP_PACE : (SALES_M.wdFull ? SALES_M.wdElapsed / SALES_M.wdFull : 1))) : null;
+    const pace = p.target ? p.actual / (p.target * (kind === "am" ? VP_PACE : (CAL_SALES_M.wdFull ? CAL_SALES_M.wdElapsed / CAL_SALES_M.wdFull : 1))) : null;
     return { e, team: e.team, name: e.name, actual: p.actual, target: p.target, pace, st, extra: kind === "am" ? (sc.retention ? vpPct(sc.retention.actual) : "—") : fmt(sc.g.newMerchants + (sc.g.reactMerchants || 0)) };
   });
 }
@@ -386,7 +398,8 @@ function vpNewBase(S) {
     if (s.t.asp && s.t.newPickups) { z.aspWT += s.t.asp * s.t.newPickups; z.aspW += s.t.newPickups; }
     (s.newList || []).concat(s.reactList || []).forEach((x) => ids.add(x[0]));
   });
-  const total = S.rows.reduce((x, m) => x + (m.mtd || 0), 0);
+  // share of pickups (issue 18): new base pickups ÷ every pickup of the view's merchants in the same days (the sales month so far, from the 25th)
+  const total = S.rows.reduce((x, m) => x + (m.smPicked != null ? m.smPicked : m.mtd || 0), 0);
   const R = S.rows.reduce((x, m) => x + (m.rev || 0), 0), D = S.rows.reduce((x, m) => x + (m.dl || 0), 0);
   const r = S.rows.filter((m) => ids.has(m.id)).reduce((x, m) => x + (m.rev || 0), 0), d = S.rows.filter((m) => ids.has(m.id)).reduce((x, m) => x + (m.dl || 0), 0);
   const aspAll = D ? R / D : null, aspWithout = D - d > 0 ? (R - r) / (D - d) : null;
@@ -400,15 +413,15 @@ function VpNewBase({ ctx, team }) {
 function VpNewBaseBody({ ctx, team }) {
   const N = useMemo(() => vpNewBase(ctx.scope(team)), [ctx, team]);
   const all = useMemo(() => ctx.keys.filter((k) => !ctx.isGroup(k) && !(ctx.id === "tl" && k.startsWith("am:"))).map((t) => ({ t, x: vpNewBase(ctx.scope(t)) })), [ctx]);
-  const salesPace = SALES_M.wdFull ? SALES_M.wdElapsed / SALES_M.wdFull : 1;
+  const salesPace = CAL_SALES_M.wdFull ? CAL_SALES_M.wdElapsed / CAL_SALES_M.wdFull : 1;
   const achTone = (x) => (!x.target ? undefined : x.picked / x.target >= salesPace ? COLORS.teal : x.picked / x.target >= 0.9 * salesPace ? COLORS.amber : COLORS.coral);
   const t = (v) => (v == null ? undefined : v >= 0 ? COLORS.teal : COLORS.coral);
   return (
     <>
       <div className="tt-kpis" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 170px), 1fr))", gap: 12, marginBottom: 12 }}>
-        <VpCard testid="vp-nb-merchants" label="New merchants" info={"New merchants and reactivations of the sales reps of the view in the sales month " + SALES_M.label + ": " + SALES_NEW_PHRASE + "."} value={fmt(N.n)} />
-        <VpCard testid="vp-nb-pickups" label="Pickups" info={"Their pickups " + SALES_PERIOD + ", against the sales reps' new-pickups targets."} value={<span style={{ color: achTone(N) }}>{fmt(N.picked)}</span>} unit={N.target ? vpPct(N.picked / N.target, 0) + " of " + fmt(N.target) : "no target"} />
-        <VpCard testid="vp-nb-share" label="Share of pickups" info="New base pickups ÷ every pickup of the view this month." value={vpPct(N.share, 2)} unit={"of " + fmt(N.total)} />
+        <VpCard testid="vp-nb-merchants" label="New merchants" info={"New merchants and reactivations of the sales reps of the view in the sales month " + CAL_SALES_M.label + ": " + CAL_SALES_NEW_PHRASE + "."} value={fmt(N.n)} />
+        <VpCard testid="vp-nb-pickups" label="Pickups" info={"Their pickups " + CAL_SALES_PERIOD + ", against the sales reps' new-pickups targets."} value={<span style={{ color: achTone(N) }}>{fmt(N.picked)}</span>} unit={N.target ? vpPct(N.picked / N.target, 0) + " of " + fmt(N.target) : "no target"} />
+        <VpCard testid="vp-nb-share" label="Share of pickups" info={"New base pickups ÷ every pickup of the view's merchants in the same days (" + CAL_SALES_PERIOD + ", so far)."} value={vpPct(N.share, 2)} unit={"of " + fmt(N.total)} />
         <VpCard testid="vp-nb-revenue" label="Revenue" info="Delivery revenue of the new base (EGP), the same revenue its ASP uses." value={fmt(N.rev)} unit="EGP" />
         <VpCard testid="vp-nb-asp" label="ASP" info="New base revenue ÷ delivered parcels. Target: the sales reps' ASP targets, weighted by their new-pickups targets." value={N.asp == null ? "—" : fmt(N.asp, 1)} unit={N.aspT ? "target " + fmt(N.aspT, 1) : "no target"} />
         <VpCard testid="vp-nb-contrib" label="ASP contribution" info="How much the new base moves the ASP of the view: the ASP of all its merchants minus their ASP without the new base, in EGP and as a share of that ASP." value={<span style={{ color: t(N.contrib) }}>{N.contrib == null ? "—" : vpSign(N.contrib, 2)}</span>} unit={N.contribPct == null ? "" : "EGP · " + vpSign(N.contribPct * 100, 2) + "%"} />
@@ -451,6 +464,20 @@ function VpWatch({ ctx, team }) {
 }
 
 // ---- the page body, shared by the VP, a head and a team leader ----
+// Targets: when the table was loaded (everyone), the rows left out by the range check and the totals that do not add up (VP only).
+// Report only: the page never changes a target; the targets owner corrects the table (KPI fix issues 8 and 21, scripts/build_org.py).
+function VpTargetsNote({ ctx }) {
+  const issues = ctx.id === "vp" ? ORG.targetIssues || [] : [], checks = ctx.id === "vp" ? ORG.targetChecks || [] : [];
+  const when = ORG.targetsLoadedAt ? String(ORG.targetsLoadedAt).slice(0, 16) : null;
+  if (!when && !issues.length && !checks.length) return null;
+  return (
+    <div data-testid="vp-targets-note" style={{ fontSize: 12, color: COLORS.textMuted, marginTop: 10, lineHeight: 1.5 }}>
+      {when ? "Targets: public.commercial_monthly_targets, loaded " + when + ". " : ""}
+      {issues.length ? <span style={{ color: COLORS.coral }}>{issues.length + " target row" + (issues.length > 1 ? "s" : "") + " left out until corrected in the table: " + issues.map((x) => x.name + ", " + x.type + " " + x.value + " (must be " + x.rule + ")").join("; ") + ". "}</span> : null}
+      {checks.length ? <span>{"Target totals that do not add up: " + checks.map((c) => c.who + " " + fmt(c.target) + " vs " + fmt(c.sum) + (c.kind === "head-sales" ? " (fresh pickups, sales reps)" : c.kind === "tl-ams" ? " (team leader vs AMs)" : " (head vs AMs)")).join("; ") + "."}</span> : null}
+    </div>
+  );
+}
 function VpBody({ ctx, nav, liveKind, liveEnt, idp = "vp" }) {
   const [team, setTeam] = useState("all");
   const sel = ctx.keys.includes(team) ? team : "all";
@@ -469,10 +496,10 @@ function VpBody({ ctx, nav, liveKind, liveEnt, idp = "vp" }) {
         {ctx.keys.map((t) => <button key={t} data-testid={"vp-chip-" + t} aria-pressed={sel === t} onClick={() => setTeam(t)} style={{ ...UI.pill(sel === t), flex: "0 0 auto" }}>{ctx.label(t)}</button>)}
       </div>
       {sel !== "all" && ctx.open && (() => { const o = ctx.open(sel, nav); return o ? <div style={{ margin: "-8px 0 18px" }}><button data-testid="vp-open-unit" onClick={o.go} style={{ ...UI.btnSmall, color: COLORS.navy }}>{o.label}<ArrowRight size={14} strokeWidth={1.75} aria-hidden="true" /></button></div> : null; })()}
-      <VpSection id={idp + "-targets"} n={1} title="Where we stand" sub={nm} info={"Against the monthly targets and against " + VP_PREV_NAME + ". Click a row in the table to filter the page."}><VpTargets ctx={ctx} team={sel} onTeam={setTeam} /></VpSection>
+      <VpSection id={idp + "-targets"} n={1} title="Where we stand" sub={nm} info={"Against the monthly targets and against " + VP_PREV_NAME + ". Click a row in the table to filter the page."}><VpTargets ctx={ctx} team={sel} onTeam={setTeam} /><VpTargetsNote ctx={ctx} /></VpSection>
       <VpSection id={idp + "-activity"} n={2} title="Merchant activity" sub={nm + " · as of " + NEW_DM(DATA.asOf)} info={"Merchants in each group and the pickups they gained or lost this month against the same days of " + VP_PREV_NAME + ". Updated with every daily refresh. A merchant is in one group only."}><VpActivity ctx={ctx} team={sel} /></VpSection>
       <VpSection id={idp + "-people"} n={3} title={ctx.id === "tl" ? "My team" : "Sales & AMs"} sub={nm} info="Top 10 by pace against target, and every person with their status."><VpPeople ctx={ctx} team={sel} nav={nav} /></VpSection>
-      <VpSection id={idp + "-newbase"} n={4} title="New base" sub={nm + " · sales month " + SALES_M.label} info={"New merchants and reactivations of the sales month " + SALES_M.label + " (" + SALES_PERIOD + "). This is the only part of the page on the sales month (25th to 24th); the rest is the calendar month."}><VpNewBase ctx={ctx} team={sel} /></VpSection>
+      <VpSection id={idp + "-newbase"} n={4} title="New base" sub={nm + " · sales month " + CAL_SALES_M.label} info={"New merchants and reactivations of the sales month " + CAL_SALES_M.label + " (" + CAL_SALES_PERIOD + "), against " + CAL_SALES_M.label + " targets. This is the only part of the page on the sales month (25th to 24th); the rest is the calendar month. From the 25th the sales views show the next sales month; this page keeps the sales month of its calendar month."}><VpNewBase ctx={ctx} team={sel} /></VpSection>
       {ctx.watch && <VpSection id={idp + "-watch"} n={5} title="Merchants to watch" sub={nm} info={"The merchants with the biggest change in pickups this month against the same days of " + VP_PREV_NAME + "."}><VpWatch ctx={ctx} team={sel} /></VpSection>}
       {ctx.reports && <VpSection id={idp + "-reports"} n={6} title="Reports" sub={nm + " · " + CUR_MONTH_NAME + " to date"} info="The same reports as the AMs and Sales views, on the merchants of the filter above (the whole team, or one person). Click a report to open or close it. Build your own report to keep your settings; it is saved in this browser, for you."><TeamReports ctx={ctx} team={sel} /></VpSection>}
     </>
