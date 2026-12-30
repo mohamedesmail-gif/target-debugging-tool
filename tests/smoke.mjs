@@ -350,17 +350,24 @@ check('VP home: a section link for each section and a team filter with All teams
   const words = ['vp-pickups', 'vp-asp', 'vp-retention'].map((t) => card(t)).join(' ');
   check('VP cards hold numbers only: explanations sit in the info icons', !/should be|working days|from that month/.test(words) && document.querySelectorAll('[data-testid="vp-pickups"] [aria-label="How this is calculated"]').length === 1);
   check('VP team filter: one line that scrolls sideways, as before', (document.querySelector('[role="group"][aria-label="Team"]') || {}).className === 'tt-scroll-x');
-  const VPG = ['Box', 'No segment'].filter((g) => (D.vpExtra || {})[g] && D.vpExtra[g].merchants.length);   // 2026-12-19: Box and No segment rows
+  // 2026-12-30 (issue 16): Box, No segment, No AM and Other segments rows, each merchant once: a merchant of a sales rep's lists (this calendar
+  // month's sales month or the current one) that is in no AM portfolio counts with the sales rep's team, not in a group
+  const ROSTER_ = new Set(Object.values(D.ams).flatMap((a) => a.merchants.map((m) => m.id))), LISTS_ = (x) => (x.newList || []).concat(x.reactList || [], x.cohortList || []);
+  const CLAIM_ = new Set(); Object.values((D.calSales || {}).sales || {}).concat(PAYLOAD.org.sales).forEach((x) => LISTS_(x).forEach((l) => { if (!ROSTER_.has(l[0])) CLAIM_.add(l[0]); }));
+  const VPG = ['Box', 'No segment', 'No AM', 'Other segments'].filter((g) => ((D.vpExtra || {})[g] || { merchants: [] }).merchants.some((m) => !CLAIM_.has(m.id)));
   { const rr = n0(prevFull); check('VP run rate card compares with last month full month (' + rr + ')', tid('vp-runrate').includes(rr), tid('vp-runrate')); }
   const tt = document.querySelector('[data-testid="vp-team-targets"]'), trs = tt ? Array.from(tt.querySelectorAll('tbody tr')) : [];
   check('Where we stand: one row per team and All teams, pickups match each team\'s scorecard', trs.length === 6 + VPG.length && VPG.every((g) => trs.some((r) => r.textContent.startsWith(g))) && ['Key', 'Growth - Fashion', 'Startups'].every((k) => trs.some((r) => r.textContent.includes(n0(EL[k].pickups)))), trs.map((r) => r.textContent.slice(0, 40)).join(' | '));
   // merchant activity, from the merchants' own fields
   const STOP = (() => { const d = new Date(D.asOf + 'T00:00:00Z'); let n = 0; for (;;) { if (d.getUTCDay() !== 5) { n++; if (n === 3) break; } d.setUTCDate(d.getUTCDate() - 1); } return d.toISOString().slice(0, 10); })();
   const D30 = (() => { const d = new Date(D.asOf + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() - 30); return d.toISOString().slice(0, 10); })();
-  const standing = (m) => { if (m.newThisMonth) return 'New'; if (m.reactivated) return 'R'; if (!m.jd && !m.lastActivity && !(m.mtd > 0) && !Object.values(m.monthly || {}).some((v) => v > 0)) return 'N'; if (!(m.mtdAvgDaily > 0)) return 'C';
-    const pa = D.wdPtd ? (m.ptd || 0) / D.wdPtd : 0; if (!(pa > 0)) return 'G'; const g = (m.mtdAvgDaily - pa) / pa * 100; return g >= 15 ? 'G' : g <= -15 ? 'D' : 'S'; };
-  const grpOf = (m) => { const s = standing(m); if (s === 'C') return (m.prevPicked || 0) > 0 ? 'fresh' : 'churned'; if (!['G', 'D', 'S'].includes(s)) return null; if ((m.mtd || 0) > 0 && m.lastActivity && m.lastActivity < STOP && m.lastActivity >= D30) return 'stopper'; return s === 'G' ? 'grower' : s === 'D' ? 'dropper' : null; };
-  const volOf = (m, g) => { if (g === 'fresh') return -(m.ptd || 0); if (g === 'churned') { const ks = D.monthKeys; for (let i = ks.length - 1; i >= 0; i--) { const v = (m.monthly || {})[ks[i]] || 0; if (v > 0) return -v * PACE; } return 0; } return (m.mtd || 0) - (m.ptd || 0); };
+  // one activity rule (issue 14, src/kpi.js): average per working day vs the same days of last month, 15% limit; New or back is not a VP card
+  const grpOf = (m) => { const cur = m.mtd || 0, prev = m.ptd || 0;
+    if (!(cur > 0)) return (m.prevPicked || 0) > 0 ? 'fresh' : (m.lastActivity || (m.lastPk || 0) > 0) ? 'churned' : null;
+    if (m.newThisMonth || m.reactivated || !(prev > 0)) return null;
+    if (m.lastActivity && m.lastActivity < STOP && m.lastActivity >= D30) return 'stopper';
+    const a = cur / Math.max(1, D.wdElapsed), b = prev / Math.max(1, D.wdPtd); return a >= b * 1.15 ? 'grower' : a <= b * 0.85 ? 'dropper' : null; };
+  const volOf = (m, g) => { if (g === 'fresh') return -(m.ptd || 0); if (g === 'churned') { if (m.lastPk) return -m.lastPk * PACE; const ks = D.monthKeys; for (let i = ks.length - 1; i >= 0; i--) { const v = (m.monthly || {})[ks[i]] || 0; if (v > 0) return -v * PACE; } return 0; } return (m.mtd || 0) - (m.ptd || 0); };
   const A = { grower: [0, 0], dropper: [0, 0], stopper: [0, 0], fresh: [0, 0], churned: [0, 0] }; VPM.forEach((m) => { const g = grpOf(m); if (g) { A[g][0]++; A[g][1] += volOf(m, g); } });
   const sg = (v) => (v > 0 ? '+' : v < 0 ? '−' : '±') + n0(Math.abs(Math.round(v)));
   check('Merchant activity (pickups): growers ' + sg(A.grower[1]) + ', droppers ' + sg(A.dropper[1]) + ', stoppers ' + sg(A.stopper[1]) + ', fresh churn ' + sg(A.fresh[1]) + ', churned ' + sg(A.churned[1]), Object.keys(A).every((k) => card('vp-act-' + k).includes(sg(A[k][1])) && card('vp-act-' + k).includes(n0(A[k][0]) + ' merchants')), Object.keys(A).map((k) => card('vp-act-' + k)).join(' | '));
@@ -380,7 +387,9 @@ check('VP home: a section link for each section and a team filter with All teams
   check('Sales & AMs: the Sales reps switch shows the top sales reps and the sales reps by team', document.querySelectorAll('[data-testid="vp-top10"] tbody tr').length === Math.min(10, PAYLOAD.org.sales.length) && txt().includes('All sales reps by team'));
   click(btn('Account managers')); await sleep(60);
   // new base
-  const nbN = PAYLOAD.org.sales.reduce((a, s) => a + (s.a.newMerchants || 0) + (s.a.reactMerchants || 0), 0), nbP = PAYLOAD.org.sales.reduce((a, s) => a + (s.a.newPicked || 0), 0);
+  // this calendar month's own sales month (D.calSales from the 25th, else the sales month of the payload)
+  const NBS = D.calSales && D.calSales.sales ? Object.values(D.calSales.sales) : PAYLOAD.org.sales;
+  const nbN = NBS.reduce((a, s) => a + (s.a.newMerchants || 0) + (s.a.reactMerchants || 0), 0), nbP = NBS.reduce((a, s) => a + (s.a.newPicked || 0), 0);
   check('New base: ' + nbN + ' merchants and ' + n0(nbP) + ' pickups (= the fresh sales of the scorecard, ' + n0(EL.all.fresh) + '), share of pickups and ASP contribution shown', card('vp-nb-merchants').includes(n0(nbN)) && card('vp-nb-pickups').includes(n0(nbP)) && nbP === EL.all.fresh && /%/.test(card('vp-nb-share')) && /EGP/.test(card('vp-nb-contrib')), card('vp-nb-pickups'));
   // the team filter
   click(document.querySelector('[data-testid="vp-chip-Key"]')); await sleep(120);
