@@ -10,6 +10,15 @@ const ORG_HEAD = Object.fromEntries(ORG.heads.map((h) => [h.id, h]));
 const ORG_TL = Object.fromEntries(ORG.tls.map((t) => [t.id, t]));
 const ORG_SALES = Object.fromEntries(ORG.sales.map((s) => [s.id, s]));
 const ORG_AM = Object.fromEntries(ORG.ams.map((a) => [a.name, a]));
+// The calendar month's own sales month (2026-12-30): the AM, team leader, head and VP views show this calendar month, so their sales numbers
+// (New base, sales rows, a sales rep picked in a filter) use this month's sales month with this month's targets. From the 25th the sales
+// views move on to next month's sales month (ORG.sales); DATA.calSales then holds this month's (scripts/assemble.py). Same ids as ORG.sales.
+const ORG_SALES_ZERO = { newMerchants: 0, newPicked: 0, newDelivered: 0, newRevenue: 0, reactMerchants: 0, reactPicked: 0, reactDelivered: 0, reactRevenue: 0, cohort: 0, cohortChurned: 0 };
+const ORG_CAL_SALES = DATA.calSales && DATA.calSales.sales ? ORG.sales.map((x) => {
+  const c = DATA.calSales.sales[x.name];
+  return c ? { ...x, a: c.a || ORG_SALES_ZERO, t: c.t || x.t, newList: c.newList || [], reactList: c.reactList || [], cohortList: c.cohortList || [] } : { ...x, a: ORG_SALES_ZERO, newList: [], reactList: [], cohortList: [] };
+}) : ORG.sales;
+const ORG_CAL_SALES_BY_ID = Object.fromEntries(ORG_CAL_SALES.map((x) => [x.id, x]));
 const ORG_PACE = ORG.wdElapsed / DATA.wdFull; // share of the month's working days that has passed
 const ORG_AM_PICKED = {};
 ORG.ams.forEach((a) => { ORG_AM_PICKED[a.name] = DATA.ams[a.name].merchants.reduce((s, m) => s + m.mtd, 0); });
@@ -19,7 +28,7 @@ function orgAgg(ams, sales) {
   ams.forEach((a) => {
     z.pickups += ORG_AM_PICKED[a.name]; z.pickTarget += a.t.pickups; z.aspNum += a.a.aspNum; z.aspDen += a.a.aspDen; z.retBase += a.a.retBase; z.retKept += a.a.retKept;
     z.aspWT += a.t.asp * a.t.pickups; z.aspW += a.t.pickups;
-    if (a.t.retention != null) { z.retWT += a.t.retention * a.t.pickups; z.retW += a.t.pickups; }
+    if (kpiTargetOk("retention", a.t.retention)) { z.retWT += a.t.retention * a.t.pickups; z.retW += a.t.pickups; }   // an out-of-range row counts as no target (issue 8)
   });
   sales.forEach((s) => {
     z.newPicked += s.a.newPicked; z.newDelivered += s.a.newDelivered; z.newRevenue += s.a.newRevenue; z.newTarget += s.t.newPickups; z.newMerchants += s.a.newMerchants; z.reactMerchants += s.a.reactMerchants || 0; z.reactPicked += s.a.reactPicked || 0; z.cohort += s.a.cohort; z.churned += s.a.cohortChurned;
@@ -30,9 +39,10 @@ function orgAgg(ams, sales) {
 function orgMembers(kind, ent) {
   if (kind === "am") return { ams: [ent], sales: [] };
   if (kind === "sales") return { ams: [], sales: [ent] };
-  if (kind === "tl") return { ams: ORG.ams.filter((a) => a.tlId === ent.id), sales: ORG.sales.filter((s) => s.tlId === ent.id) };
-  if (kind === "head") return { ams: ORG.ams.filter((a) => a.headId === ent.id), sales: ORG.sales.filter((s) => s.headId === ent.id) };
-  return { ams: ORG.ams, sales: ORG.sales };
+  // team leader, head and VP views: this calendar month's sales month (ORG_CAL_SALES)
+  if (kind === "tl") return { ams: ORG.ams.filter((a) => a.tlId === ent.id), sales: ORG_CAL_SALES.filter((s) => s.tlId === ent.id) };
+  if (kind === "head") return { ams: ORG.ams.filter((a) => a.headId === ent.id), sales: ORG_CAL_SALES.filter((s) => s.headId === ent.id) };
+  return { ams: ORG.ams, sales: ORG_CAL_SALES };
 }
 // one scorecard per entity: every metric as {actual, target, implied}
 function orgScore(kind, ent) {
@@ -42,20 +52,23 @@ function orgScore(kind, ent) {
   // a team of sales reps only (no AM, e.g. a sales team leader): its pickups and ASP are the fresh-sales numbers (new merchants + reactivations) against the fresh target
   const salesOnly = kind !== "sales" && kind !== "vp" && ams.length === 0 && sales.length > 0;
   const isSales = kind === "sales" || salesOnly;
-  const pickTarget = kind === "vp" ? g.pickTarget : kind === "sales" ? t.newPickups : salesOnly ? (t.fresh != null ? t.fresh : g.newTarget) : t.pickups;
+  // pickups target: VP = its AMs' targets; sales rep = new pickups; head / team leader = its own pickups target. A team of sales reps only has no
+  // pickups target: its card shows every pickup of its merchants this calendar month, its new pickups go against the fresh target in New base (issue 1)
+  const pickTarget = kind === "vp" ? g.pickTarget : kind === "sales" ? t.newPickups : salesOnly ? null : t.pickups;
   const aspTarget = kind === "vp" ? (g.aspW ? g.aspWT / g.aspW : null) : t.asp;
   const aspActual = isSales ? (g.newDelivered ? g.newRevenue / g.newDelivered : null) : (g.aspDen ? g.aspNum / g.aspDen : null);
-  const retTarget = kind === "am" ? t.retention : kind === "tl" && t.retention != null ? t.retention : g.retW ? g.retWT / g.retW : null;
+  const retOwn = kpiTargetOk("retention", t.retention) ? t.retention : null;   // an out-of-range target counts as none (issue 8)
+  const retTarget = kind === "am" ? retOwn : kind === "tl" && retOwn != null ? retOwn : g.retW ? g.retWT / g.retW : null;
   const churnTarget = isSales ? t.churn : g.churnW ? g.churnWT / g.churnW : null;
   const freshTarget = kind === "vp" ? g.newTarget : t.fresh != null ? t.fresh : null;
   return {
     // pickups so far: a sales rep = its new pickups; the VP, a head, a team leader = every merchant of the view (leadScopeRows in m8_lead.jsx),
     // so it equals "Total pickups" of Activity analysis; an AM = its portfolio
-    pickups: { actual: isSales ? g.newPicked : kind === "vp" || kind === "head" || kind === "tl" ? leadScopePicked(kind, ent) : g.pickups, target: pickTarget },
+    pickups: { actual: kind === "sales" ? g.newPicked : kind === "vp" || kind === "head" || kind === "tl" ? leadScopePicked(kind, ent) : g.pickups, target: pickTarget },
     asp: { actual: aspActual, target: aspTarget, base: isSales ? g.newDelivered : g.aspDen },
     fresh: isSales || kind === "am" ? null : { actual: g.newPicked, target: freshTarget },
     salesOnly,
-    retention: kind === "sales" || !g.retBase ? null : { actual: g.retKept / g.retBase, target: retTarget, implied: kind !== "am" && !(kind === "tl" && t.retention != null), base: g.retBase },
+    retention: kind === "sales" || !g.retBase ? null : { actual: g.retKept / g.retBase, target: retTarget, implied: kind !== "am" && !(kind === "tl" && retOwn != null), base: g.retBase },
     churn: kind === "am" || !g.cohort ? null : { actual: g.churned / g.cohort, target: churnTarget, implied: !isSales, base: g.cohort },
     weights: ent.w, g,
   };

@@ -366,7 +366,7 @@ tail = ('// ---- embedded profile data (generated from mart.v_merchant_monthly_w
 
 # pricing_engine.js is plain JS (no JSX, no React) so tests/pricing.mjs can run it on its own; m11_pricing.jsx is its UI.
 # Both go after m8_lead.jsx, which defines parseViewer(), and before m4_screens.jsx, which mounts the tab and the button.
-out = tb['s'] + '\n' + hb['s'] + R('m1_prims.jsx') + R('m2_overview.jsx') + R('m5_compare.jsx') + R('m6_cm.jsx') + R('m14_customers.jsx') + R('m3_issues.jsx') + R('m7_org.jsx') + R('m8_lead.jsx') + R('m13_live.jsx') + R('m15_vp.jsx') + R('m16_person.jsx') + R('pricing_engine.js') + R('m11_pricing.jsx') + R('m12_simulator.jsx') + R('m10_daily.jsx') + R('m9_auth.jsx') + R('m4_screens.jsx') + '\n' + tail
+out = tb['s'] + '\n' + hb['s'] + R('m1_prims.jsx') + R('m2_overview.jsx') + R('m5_compare.jsx') + R('m6_cm.jsx') + R('m14_customers.jsx') + R('m3_issues.jsx') + R('kpi.js') + R('m7_org.jsx') + R('m8_lead.jsx') + R('m13_live.jsx') + R('m15_vp.jsx') + R('m16_person.jsx') + R('pricing_engine.js') + R('m11_pricing.jsx') + R('m12_simulator.jsx') + R('m10_daily.jsx') + R('m9_auth.jsx') + R('m4_screens.jsx') + '\n' + tail
 
 # AMs home (2026-12-19, src/m16_person.jsx): Live, Where we stand, Reports, Comparison and Actions replace the old blocks between the
 # header and the Merchant detail table (achievement bar, score cards, working days input, merchant groups, gap banner). The table is unchanged.

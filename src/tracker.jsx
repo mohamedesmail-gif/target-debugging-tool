@@ -16,6 +16,11 @@ const SALES_PERIOD = SALES_M.start ? NEW_DM(SALES_M.start) + " – " + NEW_DM(SA
 const SALES_NEW_PERIOD = SALES_M.newFrom ? NEW_DM(SALES_M.newFrom) + " – " + NEW_DM(SALES_M.newTo) : SALES_PERIOD;   // first pickup / return days
 const SALES_PREV_PERIOD = SALES_M.prevStart ? NEW_DM(SALES_M.prevStart) + " – " + NEW_DM(SALES_M.prevEnd) : "last month";
 const SALES_NEW_PHRASE = "first pickup " + SALES_NEW_PERIOD;
+// This calendar month's own sales month, for the AM, team leader, head and VP views (2026-12-30). From the 25th the sales views move on to next
+// month's sales month (SALES_M); DATA.calSales then holds this month's (scripts/assemble.py). Before the 25th both are the same.
+const CAL_SALES_M = DATA.calSales || SALES_M;
+const CAL_SALES_PERIOD = CAL_SALES_M.start ? NEW_DM(CAL_SALES_M.start) + " – " + NEW_DM(CAL_SALES_M.end) : SALES_PERIOD;
+const CAL_SALES_NEW_PHRASE = CAL_SALES_M.newFrom ? "first pickup " + NEW_DM(CAL_SALES_M.newFrom) + " – " + NEW_DM(CAL_SALES_M.newTo) : SALES_NEW_PHRASE;
 const SALES_TARGETS_NOTE = (() => {   // when the targets table has no row yet for the sales month, the targets of the previous month are used
   if (!SALES_M.targetsMonth || !SALES_M.label) return "";
   const lbl = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"][parseInt(SALES_M.targetsMonth.slice(5, 7), 10) - 1] + " " + SALES_M.targetsMonth.slice(0, 4);
