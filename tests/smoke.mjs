@@ -26,7 +26,7 @@ const CMOK = !!(STORE0.cm && String(STORE0.cm.asOf || '').slice(0, 7) === PAYLOA
 // a check on the current-month detail: when it was not pulled for this month, the page must say so instead of showing old numbers
 const cmCheck = (name, cond, detail) => (CMOK ? check(name, cond, detail) : check(name.replace(/:.*/, '') + ': detail not loaded for this month, the page says so (no old numbers)', txt().includes('not loaded for this month')));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const click = (el) => el.dispatchEvent(new window.Event('click', { bubbles: true }));
+const click = (el) => el && el.dispatchEvent(new window.Event('click', { bubbles: true }));   // a missing element fails its check instead of stopping the run
 const afterDetail = (el) => { const a = document.getElementById('ph-detail'); return !a || !!(a.compareDocumentPosition(el) & 4); };
 const btn = (t) => { const L = Array.from(document.querySelectorAll('button')).filter((b) => b.textContent.trim() === t); return L.find((b) => afterDetail(b)) || L[0]; };   // the Merchant detail button first (AMs and Sales home)
 // AMs and Sales home (2026-12-19): the Merchant detail table sits after the #ph-detail anchor; Reports above it have their own buttons and tables
@@ -501,8 +501,10 @@ await standCheck(EL.t4, 'TL Ahmed Saleh'); await listCheck(EL.t4, 'TL Ahmed Sale
 }
 { // a person picked in the filter: the page shows that person's numbers and a button to open their own view
   const chip = (n) => Array.from(document.querySelectorAll('[data-testid^="vp-chip-"]')).find((b) => b.textContent === n);
-  click(chip('Ahmed Sayed Ahmed (sales)')); await sleep(200);
-  check('picking a sales rep shows "Open the sales view for Ahmed Sayed Ahmed" and the sales rep\'s new pickups', tid('vp-open-unit').startsWith('Open the sales view for Ahmed Sayed Ahmed') && tid('vp-pickups').startsWith('New pickups'), tid('vp-open-unit'));
+  // the first sales rep of the team (the names change with the month's targets table)
+  const sc = Array.from(document.querySelectorAll('[data-testid^="vp-chip-"]')).find((b) => / \(sales\)$/.test(b.textContent)); const sn = sc ? sc.textContent.replace(/ \(sales\)$/, '') : '?';
+  if (sc) click(sc); await sleep(200);
+  check('picking a sales rep shows "Open the sales view for <rep>" and the sales rep\'s new pickups', !!sc && tid('vp-open-unit').startsWith('Open the sales view for ' + sn) && tid('vp-pickups').startsWith('New pickups'), tid('vp-open-unit'));
   click(chip('Farha Aly Saad')); await sleep(200);
   check('picking Farha shows her numbers and "Open the Target Tracker for Farha Aly Saad"', tid('vp-open-unit').startsWith('Open the Target Tracker for Farha Aly Saad') && tid('vp-pickups').includes(n0(PAYLOAD.data.ams['Farha Aly Saad'].merchants.reduce((a, m) => a + m.mtd, 0))), tid('vp-pickups'));
   click(document.querySelector('[data-testid="vp-open-unit"]')); await sleep(250); p = txt();

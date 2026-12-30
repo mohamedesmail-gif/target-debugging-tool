@@ -23,7 +23,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 S = ROOT / 'scripts'
 sys.path.insert(0, str(S))
 from store_tools import save_store
-from build_tracker_data import working_days
+from periods import working_days   # scripts/periods.py
 
 D = datetime.date.fromisoformat
 
@@ -85,7 +85,7 @@ def build_month(m, org_seed):
             x['dsrSep'], x['sepPicked'] = dsr.get(x['id'], [None, 0])
             x['aspRev'], x['aspVas'], x['aspDlv'], x['pRev'], x['pVas'], x['pDlv'] = asp.get(x['id'], [0, 0, 0, 0, 0, 0])
     org = json.load(open(out / 'org_final.json', encoding='utf-8'))
-    p = ROOT / 'dist' / ('payload-%s.json' % key)
+    p = ROOT / 'dist' / ('payload-%s.json' % key); p.parent.mkdir(parents=True, exist_ok=True)
     json.dump({'key': key, 'data': data, 'org': org}, open(p, 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))
     print('history', key, '| merchants', len(rows), '| sales rows', len(srows), '| targets rows', len(trows), '|', p.name, round(p.stat().st_size / 1e6, 1), 'MB')
 

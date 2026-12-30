@@ -39,7 +39,7 @@ if __name__ == '__main__':
     a = ap.parse_args(); m0 = datetime.date.fromisoformat(a.month); asof = datetime.date.fromisoformat(a.as_of) if a.as_of else datetime.date.today() - datetime.timedelta(days=1)
     prev0 = (m0 - datetime.timedelta(days=1)).replace(day=1)
     os.environ['TARGETS_MONTH'] = a.month[:7]                       # scripts/build_org.py: targets and hierarchy of this month
-    from build_tracker_data import new_window, sales_window; pw0, nw0, nw1 = new_window(m0)   # AM views: new / reactivated merchants of the calendar month (25th of last month to the 25th)
+    from periods import new_window, sales_window; pw0, nw0, nw1 = new_window(m0)   # scripts/periods.py (importing build_tracker_data would build the org before its inputs exist)   # AM views: new / reactivated merchants of the calendar month (25th of last month to the 25th)
     spw0, sw0, sw1 = sales_window(asof)        # sales views: the sales month whose 25th-to-24th window holds the as-of day (from the 25th on: next month), counted to its month end
     os.environ['SALES_TARGETS_MONTH'] = (sw1 - datetime.timedelta(days=1)).strftime('%Y-%m')   # scripts/build_org.py: sales targets of the sales month when loaded
     conn = connect(); T = DATA / 'tmp_pages'; T.mkdir(exist_ok=True)
@@ -92,7 +92,7 @@ if __name__ == '__main__':
     bq = (SQL / 'pull_business_lookup.sql').read_text(encoding='utf-8').replace('__PER__', '900').replace('__B0__', '0').replace('__B1__', '1000000')
     save(run(conn, bq), T / 'biz.json'); sh(S / 'build_biz_lookup.py', '--as-of', asof, T / 'biz.json')
     # 4) creation source / pickup locations from mart.v_parcel_lifecycle
-    xr = run(conn, render('pull_merchant_profile_mart.sql', **{'from': str(asof - datetime.timedelta(days=90))}).replace('__AM_LIST__', aml))
+    xr = run(conn, render('pull_merchant_profile_mart.sql', **{'from': str(asof - datetime.timedelta(days=90)), 'people_month': str(asof)[:7]}).replace('__AM_LIST__', aml))
     json.dump({r[0]: [r[1], r[2], r[3]] for r in xr}, open(DATA / 'profile_x_mart.json', 'w'))
     sh(S / 'build_store.py', '--prev', DATA / 'profile_store.b64')
     # 5) current-month detail (mart.v_parcel_lifecycle: issues; public.freshdesk_tickets_enriched / public.deliveries_attempts: tickets and failed attempts, no mart source)
@@ -137,7 +137,7 @@ if __name__ == '__main__':
             man['months'].append(dict(key=m0.strftime('%Y-%m') + '-sales', am=None, sales=m0.strftime('%B %Y'), asOf=str(s_asof), salesAsOf=str(s_asof), targetsMonth=m0.strftime('%Y-%m'), hierarchy=hier(m0.strftime('%Y-%m')),
                                       sources=[dict(file=x, daily0=str(prev0), months=m0.month) for x in pages] + extra, salesRows=fs, pwa=pwa('cur', s_asof), targets=tg(m0.strftime('%Y-%m'))))
         hm = m0
-        for k in range(3):
+        for k in range(int(os.environ.get('HISTORY_MONTHS', '3'))):        # HISTORY_MONTHS: fewer past months for a quick test build (default 3)
             hm = back(hm); h_end = hm.replace(day=calendar.monthrange(hm.year, hm.month)[1]); h_prev0 = back(hm); tag = hm.strftime('%Y-%m'); hp, off = [], 0
             t_file = tg(tag)                                           # first: that month's people decide its AM portfolios
             while True:                                                # AM portfolios at the end of that month (public.businesses_monthly_snapshot)

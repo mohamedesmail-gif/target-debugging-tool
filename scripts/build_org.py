@@ -124,7 +124,7 @@ def checked_rows(rows, month):
         v = r[4]
         if v is not None and rule and not (isinstance(v, (int, float)) and rule[0](v)):
             TARGET_ISSUES.append(dict(month=month, role=r[2], name=r[1].strip(), type=r[3], value=v, rule=rule[1]))
-            print('TARGET CHECK: %s %s %s = %r is not %s: left out (correct the row in public.commercial_monthly_targets)' % (month, r[2], r[1].strip(), r[3], v, rule[1]))
+            print('TARGET CHECK: %s %s %s %s = %r is not %s: left out (correct the row in public.commercial_monthly_targets)' % (month, r[2], r[1].strip(), r[3], v, rule[1]))
             continue
         out.append(r)
     return out

@@ -19,32 +19,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from build_org import ams as ORG_AMS, sales as ORG_SALES, SALES_TARGETS_MONTH
 DATA = pathlib.Path(__import__('os').environ['TT_DATA_DIR']) if __import__('os').environ.get('TT_DATA_DIR') else pathlib.Path(__file__).resolve().parents[1] / 'data'   # TT_DATA_DIR: another data folder (past months: data/history/<YYYY-MM>)
 SEG_OF_TEAM = {'Growth - General Trade': 'Growth-General-Trade', 'Startups': 'Startups', 'Growth - Cosmatics': 'Growth-Cosmetics', 'Growth - Fashion': 'Growth-Fashion', 'Key': 'Key-Account'}
-def new_window(asof_d):
-    """New-merchant window of the reporting month M: from the 25th of M-1 up to (not including) the 25th of M.
-    Example: November -> 25 Oct to 24 Nov. Returns (previous window start, this window start, this window end)."""
-    def d25(y, m):
-        while m < 1: y, m = y - 1, m + 12
-        return datetime.date(y, m, 25)
-    y, m = asof_d.year, asof_d.month
-    return d25(y, m - 2), d25(y, m - 1), d25(y, m)
-
-def sales_window(asof_d):
-    """Sales month M (sales views, rule from 1 Dec 2026). A merchant belongs to M when its first pickup (new) or its return (reactivation)
-    falls from the 25th of M-1 up to (not including) the 25th of M; its numbers count from the 25th of M-1 to the LAST DAY of M
-    (sales_month_end). The CURRENT sales month is the one whose 25th-to-24th window holds the as-of day, so from the 25th on it is the next
-    calendar month (30 Nov -> December: new from 25 Nov to 24 Dec, counted 25 Nov to 31 Dec). The month before (November: new 25 Oct - 24 Nov,
-    counted to 30 Nov) is then shown as a past sales month. Returns (previous cohort start, this cohort start, this cohort end exclusive)."""
-    nxt = asof_d.replace(day=28) + datetime.timedelta(days=4)      # a day in the next calendar month
-    return new_window(nxt.replace(day=1)) if asof_d.day >= 25 else new_window(asof_d)
-
-def sales_month_end(cohort_end):
-    """Last day a sales month counts pickups: the last day of the calendar month its cohort ends in (cohort_end = the 25th, exclusive)."""
-    d = cohort_end - datetime.timedelta(days=1)
-    return (d.replace(day=28) + datetime.timedelta(days=4)).replace(day=1) - datetime.timedelta(days=1)
-
-def working_days(d0, d1):
-    """Working days from d0 to d1, both included (Fridays excluded)."""
-    return sum(1 for i in range((d1 - d0).days + 1) if (d0 + datetime.timedelta(days=i)).weekday() != 4)
+from periods import new_window, sales_window, sales_month_end, working_days   # the period rules (scripts/periods.py)
 
 def sales_month_info(asof_d, sales_asof=None):
     """Dates and working days of the sales month that holds the as-of day (used by every sales view).
