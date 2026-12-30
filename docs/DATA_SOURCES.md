@@ -263,3 +263,61 @@ different send price (sheet 50,54,61,74,74,89,107; Redshift 55,59,63,76,76,91,10
 - **Middle mile**: `data_dev.gm_MM_GOVERNORATE_MONTHLY` (`sql/pull_pricing_mm_governorate.sql`; `period` is UTC, read in Cairo time), kept in the cost packs as `month_cost[YYYY-MM].mm` = cost per leg per governorate (`scripts/patch_pricing_pack.py --mm data/pricing_source/mm_governorate.json`). A merchant's middle mile = its pickup and drop-off legs × the rate of the governorate for the selected month. Checked: within 0.1% of `total_mm_cost` of `data_dev.gm_merchant_monthly` (Sep and Oct 2026; Rabih Ecommerce Oct 86,155 vs 86,343).
 - **Plans to simulate**: only names ending in "Dynamic" or "V2". These 23 plans (and 3 others new in the rate card) were added to the packs from `mart.v_pricing_rate_card` (loaded 2026-12-19 03:15 UTC); no existing plan was changed or removed, so current-plan checks are unchanged. The list is in `pricing_plans_added` inside each pack.
 - **GM2 box**: green = "Change doesn't need management approval"; yellow or red = "Change needs management approval". The colour rule is unchanged (GM2 after compensation against the expected GM2 of the volume range, at least 20%, with the tolerances of the Cost assumptions tab).
+
+
+## Simulator changes of 2026-12-30
+Requested by the commercial team. Code: `src/m12_simulator.jsx`, `src/m11_pricing.jsx`, `src/pricing_engine.js`, `src/m9_auth.jsx`,
+`scripts/assemble.py` (host session). Data: `scripts/build_pricing.py`, `scripts/patch_pricing_pack.py`, `scripts/build_plan_bands.py`, the new
+`sql/pull_pricing_month_records.sql` and `sql/pull_pricing_order_mix.sql`. Tests: `tests/simulator.mjs`, `tests/pricing.mjs`.
+
+- **Cost lines**: the breakdown shows the cost lines again (Total cost; first mile, middle mile, last mile fixed and variable, hub, communication,
+  reverse, cash collection, packaging materials, compensation), per order and as a monthly total, titled "Revenue and cost". Shown to the VP, heads
+  and anyone with the Leadership role, and only when the page knows who is viewing (`prcCanSeeCost`). Team leaders: revenue and ASP only. GM2 and
+  GM2 % lines stay hidden; the summary and "What changes" have no cost or GM2. The page knows the viewer when sign-in is on, or when the host page
+  sets `window.PORTAL_CONFIG.session` (see docs/ACCESS.md). With neither (today), the session is the assumed VP default and cost stays hidden.
+- **Simulation type**: Price plan change and Promo engine discount. RTO colour discount and the RTO discount % column appear only when the plan
+  being simulated is a Dynamic plan (name ending in "Dynamic"): the new plan when Price plan change is on, else the merchant's current plan.
+- **RTO discount on Dynamic plans** (engine `dynRto`): for each customer colour, the return shipping fee of returns to that colour on the plan × the %
+  entered; it replaces the merchant's own RTO discount when the merchant moves to the plan or the colour discount is applied, and shows on the
+  "RTO discount" line. A merchant already on the Dynamic plan with no colour discount keeps its billed RTO discount. The separate "Return discount by
+  customer colour" line is gone.
+- **Customer colour table**: "Orders (share)" now reads the month's orders by colour (`o_r`, `o_y`, `o_g`, `o_n`), which add up to the orders, plus a
+  total row and an amber note if they ever differ. Before, it added up the order mix rows by colour, but only returned orders carry a colour there, so
+  it showed returns: 2m whites (2HbXt7G8zVHQiZm76Ci5C), October 2026, showed 30 + 69 + 67 + 0 = 166 (its returns) against 3,107 orders; it now shows
+  50 + 283 + 2,774 + 0 = 3,107. The stored counts add up in every merchant-month of August to November 2026.
+- **2027 bands** (New merchant tab, "Price plans for this volume (2027 bands)", replacing the peer reference): the plans of the band whose range holds
+  the orders entered, from the "Price Plans Bands" tab of the Price Increase Tracker sheet. `scripts/build_plan_bands.py` turns the tab (saved as CSV
+  or Sheets API values) into `store.bands`; `scripts/patch_pricing_pack.py --bands` adds it to the packs. Each plan is simulated as its 2027 version
+  in the rate card: "EGY-3A" as EGY-3A-V2, "EGY-5A Dynamic" as EGY-5A-Dynamic. Checked 2026-12-30: all 30 plans are in the rate card and their Cairo
+  to Cairo send price equals the sheet's 2027 Cairo price. The box shows the 2027 price and today's price of the plan without -V2 (none for new
+  plans). Plans for exceptions only (EGY-7C, EGY-8C and their Dynamic versions) are listed with the Red band. Band 8 plans (EGY-8C-V2,
+  EGY-8C-Dynamic, Cairo 55 EGP) show "needs management approval" wherever they are picked; this note did not exist before.
+- **Industries**: from the commercial team's "Merchant Mapping - System Upload" sheet: tab "System upload" (3,982 merchants, one industry and one
+  sub-industry each) and tab "Industries and subs" (17 industries, 55 sub-industries), read 2026-12-30, into `store.ind` (`--industries`). An account
+  not in the sheet takes its main account's industry; others are not set. The sheet covers 82.6% of October 2026 orders. The warehouse still has the
+  old 11 categories (`dim.industry_categories`, updated February 2026), so the sheet is the source until its system upload reaches
+  `public.businesses`. The Selected peer KPIs groups are rebuilt with these industries over the last 3 months (`build_peers`); rebuilding the old
+  peers this way gave the same numbers in all 365 groups.
+- **November 2026 data**: merchant-month records from `sql/pull_pricing_month_records.sql` (4 parts) and `sql/pull_pricing_order_mix.sql`
+  (2 parts), the same definitions as the original simulator's data. Check on October 2026 (one account in ten, 1,017 accounts) against the records
+  already in the packs: every revenue, discount, fee and count field equal; only the customer colours differ (the fraud score table changes every
+  day) and, by under 0.01%, the cash on delivery amount and the 3-month compensation. November: 10,471 accounts (1,181 new), 4,854,611 orders (the
+  same as `data_dev.gm_merchant_monthly`), shipping fee 357,940,534 EGP. Fee counts, the month's cost and middle mile added for November.
+  Months in the packs: November to August 2026; the simulator opens on November.
+- **Found while adding November**: (1) `sql/pull_pricing_fee_counts.sql` packed 400 lines a row and passed LISTAGG's 64 KB limit; rows are now cut
+  by size. (2) 3 November orders have drop-off sector 102; sectors outside 1–7 are read as 0 (no price). (3) The middle-mile table has no November
+  rate for New Valley and North Coast; those legs use the September 2026 file rate. (4) With today's rate card, re-simulating the current plan lands
+  within 1% of billed revenue for 93% of single-plan merchants in every month (99% with the rate card of 29 November): Box plans come out about 12%
+  above billed and VENDOOR 18–25% above, so their rate card rows seem to have changed since November. `tests/pricing.mjs` expects 95% and fails.
+
+How to rebuild the packs (commands of 2026-12-30; `W` = folder of the saved query results):
+```
+python3 scripts/build_pricing.py --export <simulator export v66> --rate-file $W/rate_card.json --transit-file $W/transit.json --asof 2026-12-30 --with-cost --out $W/base_full.b64
+python3 scripts/patch_pricing_pack.py --pack $W/base_full.b64 --out data/pricing_store_full.b64 --no-cost-out data/pricing_store.b64 \
+  --plan-fees $W/plan_fees.json --records $W/rec_p0.json $W/rec_p1.json $W/rec_p2.json $W/rec_p3.json --mix $W/mix_p0.json $W/mix_p1.json --month 2026-11 \
+  --fees $W/fees_2026-08.json $W/fees_2026-09.json $W/fees_2026-10.json $W/fees_2026-11.json --month-cost $W/month_cost_sep_nov.json --month-cost-from 2026-09 \
+  --mm $W/mm_governorate.json --industries <System upload tab> --industries-list <Industries and subs tab> --industries-read 2026-12-30 --bands <plan_bands_2027.json>
+```
+Queries: `python3 scripts/render_sql.py sql/pull_pricing_month_records.sql --from 2026-11-01 --to 2026-12-01 --parts 4 --part 0` (parts 0 to 3), the
+same for `sql/pull_pricing_order_mix.sql` with `--parts 2`; fee counts per month; month cost one month at a time (`period < ` the next month added
+to the rendered query, to keep each Metabase answer small). To add a month to the packs already served, give the served full pack as `--pack`.

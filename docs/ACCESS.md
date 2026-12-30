@@ -28,5 +28,21 @@ The email is typed, not verified by Google, and the scoping only shapes the scre
 4. An audit log of who opened what.
 A host app that already authenticated the user can pass `<TargetTracker session={{ viewerKey, name, role, access }} onSignOut={...} />` and the login screen is skipped (`viewerKey`: `vp`, `h:<id>`, `t:<id>`, `a:<AM name>`, `s:<id>`).
 
+## Telling the page who is viewing (InsightHub, 2026-12-30)
+A host that serves the built page, such as InsightHub, sets this before the page's script runs:
+```
+window.PORTAL_CONFIG = { ...window.PORTAL_CONFIG, session: { viewerKey: "vp", name: "Full name", role: "Leadership" } };
+```
+- `viewerKey`: `vp` (the VP and Leadership users: every team), `h:<head id>`, `t:<team leader id>`, `a:<AM name>`, `s:<sales id>`. A `role` of VP or
+  Leadership sent without a viewer key opens the VP view.
+- `role`: the role name of the InsightHub Access tab, e.g. VP, Leadership, Head, Team leader, Account manager, Sales.
+- A session passed as a prop to `<TargetTracker>` wins over `PORTAL_CONFIG.session`.
+- With no session at all (today: sign-in off, nothing from InsightHub) the page opens on the VP view with an assumed session
+  (`AUTH_DEFAULT_SESSION.assumed = true`).
+
+Who sees the pricing simulator's cost lines (`prcCanSeeCost` in `src/m11_pricing.jsx`): the VP, heads and the Leadership role, only with a real
+session. With the assumed session nobody sees them, so an account manager or a sales rep who opens the page cannot see cost by mistake. Team
+leaders see revenue and ASP. This is still a UI rule: the full pricing pack should be served only to these roles (docs/DATA_SOURCES.md).
+
 ## Display names
 Heads and team leaders are shown by short names (`DISPLAY_NAMES` in `scripts/build_org.py`, e.g. Abed Abdelrahim Abed Ali = Abed Ali); the full names stay in the sheet and in `fullName` while building.

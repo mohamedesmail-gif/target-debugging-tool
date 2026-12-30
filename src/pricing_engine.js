@@ -166,8 +166,11 @@ const PRC_ENG = (function () {
     return finish(res, base, C, 1);
   }
 
+  // A Dynamic plan (2026-12-30): its name ends in "Dynamic", e.g. EGY-5A-Dynamic. Its RTO discount follows the customer colour.
+  function isDynamic(plan) { return /dynamic\s*$/i.test(String(plan || '')); }
+
   // Simulated month on a plan.
-  // o: {plan, curPlan, k (volume scale), keepRto, keepPromo, colour:{R,Y,G,N} (0-1), tier:{orders, pct}}
+  // o: {plan, curPlan, k (volume scale), keepRto, keepPromo, colour:{R,Y,G,N} (0-1), tier:{orders, pct}, dynRto (Dynamic plan scenario)}
   function simulate(base, pricing, o, C) {
     var A = base.A, k = o.k || 1, card = pricing.card[o.plan] || { ato: 0, ato_on: false, flex: 0 };
     var ship = 0, bundle = 0, missing = 0, rtoCol = { R: 0, Y: 0, G: 0, N: 0 }, shipT = {};
@@ -228,6 +231,11 @@ const PRC_ENG = (function () {
     var promoRate = actBase > 0 ? A.disc_promo / actBase : 0;
     var dColour = 0;
     if (o.colour) for (var c in rtoCol) dColour += rtoCol[c] * (o.colour[c] || 0);
+    // 2026-12-30: Dynamic plans (o.dynRto, a scenario on a plan whose name ends in "Dynamic"): the RTO discount IS the RTO colour discount
+    // (for each colour, the return shipping fee of returns to customers of that colour on the plan x the % entered; 0 when no % is entered)
+    // and it replaces the merchant's own RTO discount, so it is counted once, in dRto.
+    var dRtoKept = o.keepRto ? (dRtoSim != null ? dRtoSim : rtoRate * simBase) : 0;
+    if (o.dynRto) { dRtoKept = dColour; dColour = 0; }
     var dTier = 0;
     var orders = A.orders * k;
     if (o.tier && o.tier.orders > 0 && orders > 0) {
@@ -242,9 +250,9 @@ const PRC_ENG = (function () {
       bundleRev: A.bundle_rev * k,
       dBundle: bundle,
       dPromo: o.keepPromo ? promoRate * simBase : 0,
-      dRto: o.keepRto ? (dRtoSim != null ? dRtoSim : rtoRate * simBase) : 0,
+      dRto: dRtoKept,
       dZcod: A.disc_zcod * k,
-      dColour: dColour, dTier: dTier,
+      dColour: dColour, dTier: dTier, dynRto: !!o.dynRto,
       rtoShipByColour: rtoCol, missingPriceOrders: missing * k, atoChargedOrders: card.ato_on ? atoCharged * k : 0
     };
     return finish(res, base, C, k);
@@ -456,6 +464,7 @@ const PRC_ENG = (function () {
     price: price, parseGrain: parseGrain, parseMap: parseMap, parseRtoD: parseRtoD, combine: combine, scaleBase: scaleBase,
     actual: actual, simulate: simulate, zoneLegCost: zoneLegCost, sumKeys: sumKeys, codExcess: codExcess, XB: XB,
     GM2_RANGE: GM2_RANGE, GM2_FLOOR: GM2_FLOOR, gm2Range: gm2Range, gm2RangeLabel: gm2RangeLabel, tolOf: tolOf, TOL_NAME: TOL_NAME,
-    costSettings: costSettings, baseFor: baseFor, acquisition: acquisition, xcodFor: xcodFor, gm2Before: gm2Before, costMonth: costMonth, costOf: costOf
+    costSettings: costSettings, baseFor: baseFor, acquisition: acquisition, xcodFor: xcodFor, gm2Before: gm2Before, costMonth: costMonth, costOf: costOf,
+    isDynamic: isDynamic
   };
 })();

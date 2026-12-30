@@ -7,9 +7,11 @@
 //   MPPricingTab            the full picture (plan, order mix, revenue lines, and for margin
 //                           viewers the cost lines and GM2) on the merchant profile.
 //
-// WHO SEES WHAT (prcCanUse, prcCanSeeMargin, prcCanSeeCostTab below)
+// WHO SEES WHAT (prcCanUse, prcCanSeeMargin, prcCanSeeCost, prcCanSeeCostTab below)
 // AMs and sales: no pricing tools at all. Team leaders: revenue and ASP. Heads: plus cost, GM2 and P&L.
-// VP: everything, plus the Cost assumptions tab. This is a UI gate, not a security boundary: whatever pack the
+// VP: everything, plus the Cost assumptions tab. Leadership access (InsightHub Access tab, passed as the session role): same as a head.
+// Simulator cost lines (2026-12-30): VP, heads and leadership, and only when the session is real (not the assumed default).
+// This is a UI gate, not a security boundary: whatever pack the
 // browser fetches can be read by anyone with access to that browser. The standard pack has no cost data in it at all,
 // so team leaders never receive cost; serve the full pack only to heads and the VP from the API. See docs/DATA_SOURCES.md.
 // ============================================================================
@@ -19,6 +21,11 @@ const PRC_STORE_URL = (typeof window !== "undefined" && window.PORTAL_CONFIG && 
 // Who is signed in. Set by the app on every render (scripts/assemble.py patches it in next to
 // `const viewer = parseViewer(viewerKey)`), so the profile screen does not have to thread it down.
 let PRC_VIEWER_KEY = "vp";
+// The session behind PRC_VIEWER_KEY ({viewerKey, name, role, access, assumed}), set by the app on every render too.
+// assumed = true: nobody was identified (sign-in off, no session from the host), see AUTH_DEFAULT_SESSION in m9_auth.jsx.
+let PRC_SESSION = null;
+// Leadership access: the InsightHub Access tab role "Leadership", passed as the session's role (or access).
+function prcIsLeadership(sess) { return !!sess && /leadership/i.test(String(sess.role || "") + " " + String(sess.access || "")); }
 
 // Who may use the pricing tools: VP, heads and team leaders (to act on it). Account managers and sales do not see them at all.
 // Also hidden on the AM and sales screens (and their merchant pages) even when a leader is looking at them: only the
@@ -26,12 +33,21 @@ let PRC_VIEWER_KEY = "vp";
 let PRC_SCREEN = "vp";
 function prcCanUse(viewerKey) {
   const v = parseViewer(viewerKey === undefined ? PRC_VIEWER_KEY : viewerKey);
-  return (v.kind === "vp" || v.kind === "head" || v.kind === "tl") && ["vp", "heads", "tl", "simulator"].indexOf(PRC_SCREEN) >= 0;
+  return (v.kind === "vp" || v.kind === "head" || v.kind === "tl" || prcIsLeadership(PRC_SESSION)) && ["vp", "heads", "tl", "simulator"].indexOf(PRC_SCREEN) >= 0;
 }
-// Margin and profitability (cost, GM2, P&L): heads and the VP only. Team leaders see revenue and ASP.
+// Margin and profitability (cost, GM2, P&L): heads, the VP and leadership. Team leaders see revenue and ASP.
 function prcCanSeeMargin(viewerKey) {
   const v = parseViewer(viewerKey === undefined ? PRC_VIEWER_KEY : viewerKey);
-  return v.kind === "vp" || v.kind === "head";
+  return v.kind === "vp" || v.kind === "head" || prcIsLeadership(PRC_SESSION);
+}
+// Cost lines in the simulator's breakdown (2026-12-30): the VP, heads and anyone with leadership access, and only when the page
+// knows who is viewing. With the assumed default session (today: sign-in off and no session from InsightHub) they stay hidden,
+// so an account manager or a sales rep who opens the page can never see cost by mistake.
+function prcCanSeeCost(viewerKey, sess) {
+  const s = sess === undefined ? PRC_SESSION : sess;
+  if (!s || s.assumed) return false;
+  const v = parseViewer(viewerKey === undefined ? PRC_VIEWER_KEY : viewerKey);
+  return v.kind === "vp" || v.kind === "head" || prcIsLeadership(s);
 }
 // The Cost assumptions tab: VP only.
 function prcCanSeeCostTab(viewerKey) {
