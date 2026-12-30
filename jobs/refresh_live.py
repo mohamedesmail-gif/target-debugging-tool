@@ -23,7 +23,12 @@ def build_live(run, min_day=10000):
     """run(sql) -> list of rows. Returns the live.json dictionary."""
     meta = run(sql_text('live_meta.sql', min_day))
     assert len(meta) == 1, 'live_meta.sql must return one row'
-    dt, cut, bw_c, bw_p = meta[0]
+    dt, cut, bw_c, bw_p = meta[0][:4]
+    # complete days (KPI fix issue 15): yesterday and the day before count only with at least min_day parcels in the live table
+    days_ok = {}
+    if len(meta[0]) >= 8:
+        y_c, y_p, yy_c, yy_p = (int(v or 0) for v in meta[0][4:8])
+        days_ok = {'yC': y_c >= min_day, 'yP': y_p >= min_day, 'yyC': yy_c >= min_day, 'yyP': yy_p >= min_day}
     raw = run(sql_text('live_rows.sql', min_day))
     assert raw, 'live_rows.sql returned no rows: the table is empty or the clock is wrong'
     assert all(len(r) == len(COLS) + 1 for r in raw), 'live_rows.sql must return %d columns' % (len(COLS) + 1)
@@ -34,7 +39,7 @@ def build_live(run, min_day=10000):
         if name not in at: at[name] = len(owners); owners.append(name)
         return at[name]
     rows = [[str(r[0])] + [int(v or 0) for v in r[1:len(COLS)]] + [oi(r[len(COLS)])] for r in raw]
-    return {'v': 2, 'asOf': str(cut)[:19], 'day': str(dt)[:10], 'bwC': int(bw_c), 'bwP': int(bw_p), 'cols': FILE_COLS, 'owners': owners, 'rows': rows, 'source': 'fact.deliveries_live', 'builtAt': datetime.datetime.utcnow().strftime('%Y-%m-%d %H:%M:%S') + ' UTC'}
+    return {'v': 2, 'asOf': str(cut)[:19], 'day': str(dt)[:10], 'bwC': int(bw_c), 'bwP': int(bw_p), **days_ok, 'cols': FILE_COLS, 'owners': owners, 'rows': rows, 'source': 'fact.deliveries_live', 'builtAt': datetime.datetime.utcnow().strftime('%Y-%m-%d %H:%M:%S') + ' UTC'}
 
 def write_atomic(path, live):
     path = pathlib.Path(path); path.parent.mkdir(parents=True, exist_ok=True)
