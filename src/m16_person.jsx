@@ -28,10 +28,12 @@ function phPrevSame(i) {   // the same day number of the month before (none when
   return k >= 0 ? k : null;
 }
 // the period a person is judged on: AM = calendar month to date; sales rep = sales month to date
-function phPeriod(kind) {
-  if (kind === "sales" && SALES_M.start) {
-    const from = Math.max(0, phIdx(SALES_M.start)), to = Math.min(PH_LAST, phIdx(SALES_M.end));
-    return { from, to, prevFrom: Math.max(0, phIdx(SALES_M.prevStart)), prevTo: Math.min(PH_LAST, phIdx(SALES_M.prevEnd)), name: "Sales month " + SALES_M.label, short: "sales month to date", prevName: "sales month " + SALES_M.prevLabel, unit: "sales month" };
+// sm: the sales month (the sales views: SALES_M; a team leader's page: this calendar month's, CAL_SALES_M). A sales rep's merchants are new or
+// back, so a sales period is not compared with the days before they joined (noPrev, KPI fix issue 20).
+function phPeriod(kind, sm = SALES_M) {
+  if (kind === "sales" && sm.start) {
+    const from = Math.max(0, phIdx(sm.start)), to = Math.min(PH_LAST, phIdx(sm.end));
+    return { from, to, prevFrom: Math.max(0, phIdx(sm.prevStart)), prevTo: Math.min(PH_LAST, phIdx(sm.prevEnd)), name: "Sales month " + sm.label, short: "sales month to date", prevName: "sales month " + sm.prevLabel, unit: "sales month", noPrev: true };
   }
   const from = phIdx(MP_CUR_MONTH_START);
   return { from, to: PH_LAST, prevFrom: 0, prevTo: from - 1, name: CUR_MONTH_NAME + " to date", short: "month to date", prevName: PREV_MONTH_NAME, unit: "month" };
@@ -103,15 +105,15 @@ const PH_GROUP_INFO = "Each merchant is in one group per period, comparing its p
 const phGrp = (k) => PH_GROUPS.find((g) => g[0] === k);
 function phGroupOf(store, id, w, P) {
   const r = phRows(store, id); if (!r) return null;
+  // one rule for every view (src/kpi.js kpiActivity, issue 14): average per working day in the window vs the same days one month back, 15% limit
   const s = (days) => days.reduce((x, i) => x + ((r.d[i] && r.d[i][PH_I.pk]) || 0), 0);
-  const cur = s(w.days), prev = s(w.prev);
-  if (cur === 0) {
-    if (s(phRange(P.prevFrom, P.prevTo)) > 0) return { g: "fresh", cur, prev };
-    const before = r.m.slice(0, Math.max(0, r.m.length - 2)).some((v) => v > 0);   // the monthly pack: January .. the current month
-    return before ? { g: "churned", cur, prev } : null;
-  }
-  if (prev === 0) return { g: "newback", cur, prev };
-  return { g: cur >= prev * 1.15 ? "grower" : cur <= prev * 0.85 ? "dropper" : "stable", cur, prev };
+  const wd = (days) => days.filter((i) => phDow(i) !== "Fri").length;
+  const cur = s(w.days), prev = s(w.prev), end = w.days.length ? w.days[w.days.length - 1] : PH_LAST;
+  let last = null; for (let i = end; i >= 0; i--) if (r.d[i] && r.d[i][PH_I.pk] > 0) { last = i; break; }
+  let stop = end, n = 0; while (stop > 0) { if (phDow(stop) !== "Fri") { n++; if (n === 3) break; } stop--; }   // the 3rd working day back, counting the last day
+  const g = kpiActivity({ cur, prev, wdCur: wd(w.days), wdPrev: wd(w.prev), prevMonth: s(phRange(P.prevFrom, P.prevTo)), before: r.m.slice(0, Math.max(0, r.m.length - 2)).some((v) => v > 0),
+    lastActivity: last == null ? null : last, stopFrom: stop, day30: Math.max(0, end - 30) });
+  return g ? { g, cur, prev } : null;
 }
 
 // ---- consignee colours ----
@@ -165,13 +167,14 @@ function PhStand({ kind, ent, rows }) {
   const tone = (d) => (d == null ? undefined : d >= 0 ? COLORS.teal : COLORS.coral);
   const st = leadStanding(p.actual, p.target, 1, isSales);
   const el = isSales ? SALES_M.wdElapsed : DATA.wdElapsed, full = isSales ? SALES_M.wdFull : DATA.wdFull;
-  const run = el ? p.actual + (p.actual / el) * Math.max(0, full - el) : p.actual, ach = p.target ? p.actual / p.target : null, pace = full ? el / full : 1;
+  const run = kpiRunRate(p.actual, el, full), ach = p.target ? p.actual / p.target : null, pace = full ? el / full : 1;
   const ptd = rows.reduce((x, m) => x + (m.ptd || 0), 0), prevFull = rows.reduce((x, m) => x + (m.prevPicked || 0), 0);
   // previous month ASP: the same merchants, same days of last month (revenue ÷ delivered; pRev already holds shipping + VAS, as aspRev does)
   const pR = rows.reduce((x, m) => x + (m.pRev || 0), 0), pD = rows.reduce((x, m) => x + (m.pDlv || 0), 0), pAsp = pD ? pR / pD : null;
   // previous month retention, same portfolio: active two months ago and active last month ÷ active two months ago (monthly pickups)
-  const mk = DATA.monthKeys || [], k1 = mk[mk.length - 1], k2 = mk[mk.length - 2];
-  const base2 = rows.filter((m) => ((m.monthly || {})[k2] || 0) > 0), pRet = base2.length ? base2.filter((m) => ((m.monthly || {})[k1] || 0) > 0).length / base2.length : null;
+  // (parcels_picked, src/kpi.js: the same "active" as every other retention); closed figures of last month (scripts/closed_month.py)
+  const pRetK = kpiRetention(rows, "prev2Picked", "prevPicked"), pRet = pRetK ? pRetK.actual : null;
+  const closed = kind === "am" && VP_PREV && VP_PREV.ams ? VP_PREV.ams[ent.name] || null : null;
   const r = sc.retention, c = sc.churn;
   const unitName = isSales ? "new pickups" : "pickups";
   return (
@@ -208,6 +211,7 @@ function PhStand({ kind, ent, rows }) {
         <div style={VP_FACTS}>
           <VpFact label="vs target" value={a.target && a.actual != null ? vpSign(a.actual - a.target, 1) : "—"} tone={a.target && a.actual != null ? tone(a.actual - a.target) : undefined} />
           {!isSales && <VpFact label={PREV_MONTH_NAME + ", same days"} value={pAsp == null ? "—" : fmt(pAsp, 1)} />}
+          {closed ? <VpFact label={"Closed " + PREV_MONTH_NAME} value={closed.asp == null ? "—" : fmt(closed.asp, 1)} /> : null}
           {!isSales && <VpFact label="Change" value={pAsp == null || a.actual == null ? "—" : vpSign(a.actual - pAsp, 1)} tone={pAsp == null || a.actual == null ? undefined : tone(a.actual - pAsp)} />}
         </div>
       </VpCard>
@@ -225,6 +229,7 @@ function PhStand({ kind, ent, rows }) {
           <div style={VP_FACTS}>
             <VpFact label="vs target" value={r && r.target != null ? vpSign((r.actual - r.target) * 100, 1) + " pt" : "—"} tone={r && r.target != null ? tone(r.actual - r.target) : undefined} />
             <VpFact label={PREV_MONTH_NAME} value={pRet == null ? "—" : vpPct(pRet)} />
+            {closed ? <VpFact label={"Closed " + PREV_MONTH_NAME} value={closed.retention == null ? "—" : vpPct(closed.retention)} /> : null}
             <VpFact label="Change" value={pRet == null || !r ? "—" : vpSign((r.actual - pRet) * 100, 1) + " pt"} tone={pRet == null || !r ? undefined : tone(r.actual - pRet)} />
           </div>
         </VpCard>
@@ -246,6 +251,10 @@ function phRunMtd(X, c) {
   const ids = M.map((m) => m.id), wins = phWins(P, c.period);
   if (c.level === "p" && c.period === "m") {
     const w = wins[0], A = phSum(store, ids, w.days), B = phSum(store, ids, w.prev);
+    if (P.noPrev) {   // a sales rep's merchants are new or back: no comparison with the days before they joined (issue 20)
+      const items = inc.map((m) => ({ k: m[0], l: m[1], v: phFmt(m, m[2](A)), s: "new and returning merchants: no last month to compare with" }));
+      return { head: ["Measure", P.name], rows: inc.map((m) => [m[1], phRaw(m, m[2](A))]), node: <PhTiles items={items} /> };
+    }
     const items = inc.map((m) => { const a = m[2](A), b = m[2](B); return { k: m[0], l: m[1], v: phFmt(m, a), s: phDelta(m, a, b) + " vs " + P.prevName + ", same days", c: phTone(m, a, b) }; });
     return { head: ["Measure", P.name, P.prevName + ", same days", "Change"], rows: inc.map((m) => { const a = m[2](A), b = m[2](B); return [m[1], phRaw(m, a), phRaw(m, b), a == null || b == null ? "" : phRaw(m, a - b)]; }), node: <PhTiles items={items} /> };
   }
@@ -476,7 +485,7 @@ function PhCompare({ X }) {
   const { store, P, M } = X;
   const days = phRange(0, PH_LAST).reverse();
   const weeks = phWeeksOf(P.prevFrom, P.prevTo).concat(phWeeksOf(P.from, P.to)).reverse();
-  const [c, setC] = useState({ level: "p", type: "mm", a: null, b: null, meas: "pk", dir: "all", all: false, inc: PH_MEAS.map((m) => m[0]) });
+  const [c, setC] = useState({ level: "p", type: P.noPrev ? "ww" : "mm", a: null, b: null, meas: "pk", dir: "all", all: false, inc: PH_MEAS.map((m) => m[0]) });
   const INC = PH_MEAS.filter((m) => c.inc.includes(m[0]));   // 2026-12-19: include or exclude measures
   const set = (o) => setC((x) => ({ ...x, all: false, ...o }));
   let A, B, aSel = null, bSel = null;
@@ -500,7 +509,10 @@ function PhCompare({ X }) {
     A = { label: P.name, days: cur }; B = full ? { label: P.prevName + ", full", days: phRange(P.prevFrom, P.prevTo) } : { label: P.prevName + ", same days", days: cur.map(phPrevSame).filter((x) => x != null) };
     bSel = <select aria-label="Compare with" value={full ? "full" : "same"} onChange={(e) => set({ b: e.target.value })} style={phSel}><option value="same">{P.prevName}, same days</option><option value="full">{P.prevName}, full</option></select>;
   }
-  const ids = M.map((x) => x.id);
+  // a sales rep's merchants are new or back: only the merchants that had already joined when the earlier period starts are compared (issue 20)
+  const bFrom = B && B.days && B.days.length ? phDate(Math.min.apply(null, B.days)) : null;
+  const MC = P.noPrev && bFrom ? M.filter((x) => x.jd && x.jd < bFrom) : M;
+  const ids = MC.map((x) => x.id), leftOut = M.length - MC.length;
   let head = [], rows = [], node = null;
   if (!store) node = <div role="status" style={{ color: COLORS.textMuted }}>{X.err ? "Could not read the daily data: " + X.err : "Loading the daily data…"}</div>;
   else if (c.level === "p") {
@@ -510,7 +522,7 @@ function PhCompare({ X }) {
     node = !INC.length ? <div style={{ color: COLORS.textMuted }}>Include at least one measure.</div> : <PhTable head={head} testid="ph-cmp-table">{INC.map((m) => { const a = m[2](SA), b = m[2](SB); return <tr key={m[0]}><th scope="row" style={{ ...phTdL, fontWeight: 600 }}>{m[1]}</th><td style={PH_TD}>{phFmt(m, a)}</td><td style={{ ...PH_TD, color: COLORS.textMuted }}>{phFmt(m, b)}</td><td style={{ ...PH_TD, fontWeight: 600, color: phTone(m, a, b) }}>{phDelta(m, a, b)}</td><td style={{ ...PH_TD, color: phTone(m, a, b) }}>{m[3] === "%" ? "—" : phDeltaPct(a, b)}</td></tr>; })}</PhTable>;
   } else {
     const m = phM(INC.some((x) => x[0] === c.meas) ? c.meas : (INC[0] || PH_MEAS[0])[0]);   // the measure the rows are sorted and filtered by
-    const L = M.map((x) => { const SA = phSum(store, [x.id], A.days), SB = phSum(store, [x.id], B.days); const a = m[2](SA), b = m[2](SB);
+    const L = MC.map((x) => { const SA = phSum(store, [x.id], A.days), SB = phSum(store, [x.id], B.days); const a = m[2](SA), b = m[2](SB);
         return { x, SA, SB, a, b, d: a == null || b == null ? null : a - b }; })
       .filter((r) => PH_KEYS.some((k) => r.SA[k] || r.SB[k])).filter((r) => c.dir === "all" || (r.d != null && (c.dir === "up" ? r.d > 0 : r.d < 0)))
       .sort((u, v) => (c.dir === "down" ? (u.d || 0) - (v.d || 0) : (v.d || 0) - (u.d || 0)));
@@ -530,7 +542,8 @@ function PhCompare({ X }) {
   return (
     <div style={{ ...UI.card, display: "flex", flexDirection: "column", gap: 12 }}>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center" }}>
-        {seg("Compare", "type", [["dd", "Day vs day"], ["sw", "Day vs same day last week"], ["ww", "Week vs week"], ["mm", "Month vs month"]])}
+        {seg("Compare", "type", [["dd", "Day vs day"], ["sw", "Day vs same day last week"], ["ww", "Week vs week"]].concat(P.noPrev ? [] : [["mm", "Month vs month"]]))}
+        {leftOut > 0 ? <div data-testid="ph-cmp-leftout" style={{ fontSize: 12, color: COLORS.textMuted }}>{fmt(leftOut) + " merchant" + (leftOut > 1 ? "s" : "") + " left out: they joined after " + NEW_DM(bFrom) + ", so the earlier period has nothing to compare."}</div> : null}
         {seg("Level", "level", [["p", "Total portfolio"], ["m", "Merchant level"]])}
       </div>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center" }}>
@@ -558,9 +571,16 @@ function PhCompare({ X }) {
 // (the whole team, one AM or one sales rep), on the calendar month (the 25th rule is for the sales views only). Saved reports: per team leader.
 // ============================================================================
 function TeamReports({ ctx, team }) {
-  const P = useMemo(() => phPeriod("am"), []);
+  const S = ctx.scope(team), isSales = !!S.sales;
+  // the whole team or an AM: calendar month, the merchants of section 1. A sales rep: this calendar month's sales month and the merchants
+  // of his new pickups and ASP (new and reactivated), as in section 1 (issues 1, 6 and 20)
+  const P = useMemo(() => (isSales ? phPeriod("sales", CAL_SALES_M) : phPeriod("am")), [isSales]);
   const { store, err } = usePhStore();
-  const M = useMemo(() => ctx.scope(team).rows.map((r) => ({ id: r.id, name: r.name || r.id })), [ctx, team]);
+  const M = useMemo(() => {
+    if (!isSales) return S.rows.map((r) => ({ id: r.id, name: r.name || r.id, jd: r.jd }));
+    const e = S.mem.sales[0], L = (e.newList || []).concat(e.reactList || []);
+    return L.map((x) => { const r = LEAD_BY_ID.get(x[0]); return { id: x[0], name: (r && r.name) || x[1] || x[0], jd: (r && r.jd) || x[2] }; });
+  }, [ctx, team]);
   if (IS_HISTORY) return <div style={{ ...UI.tile, color: COLORS.textMuted }}>Reports use the daily data of the current month. Switch the month back to the current month to see them.</div>;
   return <div data-testid="team-reports"><div style={{ fontSize: 12, color: COLORS.textMuted, marginBottom: 8 }}>{fmt(M.length)} merchants · {ctx.label(team)}</div><PhReports X={{ store, err, P, M }} who={"tl:" + ctx.entId} /></div>;
 }
@@ -577,13 +597,15 @@ function PersonHome({ kind, amName, s }) {
   const rows = useMemo(() => {
     if (kind === "am") return LEAD_ROWS.filter((r) => r.amName === amName);
     if (!s) return [];
-    const ids = new Set((s.newList || []).concat(s.reactList || [], (s.cohortList || []).filter((x) => !(x[3] > 0))).map((x) => x[0]));
+    // the merchants of the sales rep's new pickups and ASP: new and reactivated (last month's new that did not pick up are in the Churn card), so
+    // Reports and Where we stand count the same merchants (issue 6)
+    const ids = new Set((s.newList || []).concat(s.reactList || []).map((x) => x[0]));
     return Array.from(ids).map((id) => LEAD_BY_ID.get(id) || { id });
   }, [kind, amName, s]);
   const M = useMemo(() => {
-    if (kind === "am") return rows.map((r) => ({ id: r.id, name: r.name }));
-    const nm = new Map((s.newList || []).concat(s.reactList || [], s.cohortList || []).map((x) => [x[0], x[1]]));
-    return rows.map((r) => ({ id: r.id, name: r.name || nm.get(r.id) || r.id }));
+    if (kind === "am") return rows.map((r) => ({ id: r.id, name: r.name, jd: r.jd }));
+    const nm = new Map((s.newList || []).concat(s.reactList || [], s.cohortList || []).map((x) => [x[0], x]));
+    return rows.map((r) => ({ id: r.id, name: r.name || (nm.get(r.id) || [])[1] || r.id, jd: r.jd || (nm.get(r.id) || [])[2] }));
   }, [rows]);
   const X = { store, err, P, M };
   const go = (id) => { try { const el = document.getElementById(id); if (el && el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "start" }); } catch (e) { /* no layout in tests */ } };
