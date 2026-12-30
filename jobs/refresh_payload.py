@@ -151,7 +151,18 @@ if __name__ == '__main__':
                                       sources=[dict(file=x, daily0=str(h_prev0), months=hm.month) for x in hp] + extra, salesRows=fs, pwa=pwa(tag, h_end), targets=t_file, hierarchy=hier(tag)))
         json.dump(man, open(H / 'manifest.json', 'w'), indent=1)
         sh(S / 'build_history.py', '--manifest', H / 'manifest.json')
+    # 8b) warehouse totals for the checks before publishing (scripts/check_payload.py): this month so far, the same days of last month,
+    #     last month, and each past month of the month filter (KPI fix section 7)
+    from periods import same_days
+    per = [('cur', m0, asof), ('same', prev0, same_days(asof)[1]), ('prev', prev0, m0 - datetime.timedelta(days=1))]
+    for e in (json.load(open(DATA / 'history' / 'index.json')) if (DATA / 'history' / 'index.json').exists() else []):
+        k = e.get('key', '')
+        if len(k) == 7 and k != m0.strftime('%Y-%m'):
+            k0 = datetime.date.fromisoformat(k + '-01'); per.append((k, k0, k0.replace(day=calendar.monthrange(k0.year, k0.month)[1])))
+    q = ' UNION ALL '.join("SELECT '%s' AS k, SUM(NVL(parcels_picked,0)), COUNT(DISTINCT CASE WHEN NVL(parcels_picked,0) > 0 THEN business_id END), SUM(NVL(parcels_delivered,0)), SUM(NVL(delivery_revenue_total,0)) FROM mart.v_merchant_daily_wide WHERE date BETWEEN DATE '%s' AND DATE '%s'" % (k, d0, d1) for k, d0, d1 in per)
+    json.dump({r[0]: [float(v or 0) for v in r[1:]] for r in run(conn, q)}, open(DATA / 'check_totals.json', 'w'))
     sh(S / 'assemble.py')
+    sh(S / 'check_payload.py')     # stops the job before the upload when a number does not match: the last good page stays live
     # 9) pricing simulator: the rate card of the pricing packs comes from the table mart.v_pricing_rate_card (+ dim.pricing_transit_costs),
     #    not from the old pricing Google Sheet. Rewrites pricing / card / pricing_asof in data/pricing_store.b64 and data/pricing_store_full.b64
     #    (skipped when there is no pack in data/, or with PRICING=0). PRICING_UPLOAD=1 also uploads both packs next to payload.json.
