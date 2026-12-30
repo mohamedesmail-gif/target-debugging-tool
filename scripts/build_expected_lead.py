@@ -15,6 +15,14 @@ _p0 = (datetime.date.fromisoformat(D['asOf']).replace(day=1) - datetime.timedelt
 WDPTD = sum(1 for i in range(D['ptdDays']) if (_p0 + datetime.timedelta(days=i)).weekday() != 4)   # working days (no Fridays) of the same days last month
 PREVK = D['monthKeys'][-1]
 heads = {h['id']: h for h in O['heads']}; tls = {t['id']: t for t in O['tls']}
+# 2026-12-30: the calendar views use this calendar month's own sales month (data/history/<YYYY-MM>-sales/, the page's ORG_CAL_SALES): its actuals,
+# targets and merchant lists replace the current sales month's, matched by sales rep name
+_cal = DATA / 'history' / (D['asOf'][:7] + '-sales') / 'org_final.json'
+if _cal.exists():
+    _cs = {x['name']: x for x in json.load(open(_cal, encoding='utf-8'))['sales']}
+    for x in O['sales']:
+        c = _cs.get(x['name'])
+        x.update(a=c['a'], t=c.get('t') or x['t'], newList=c.get('newList') or [], reactList=c.get('reactList') or [], cohortList=c.get('cohortList') or []) if c else x.update(newList=[], reactList=[], cohortList=[], a={k: 0 for k in x['a']})
 
 rows = {}                               # business id -> row, plus the AM it belongs to (VP-only merchants: am '__vp__', in the VP scope only)
 _groups = [(a, D['ams'][a['name']]['merchants']) for a in O['ams']] + [(dict(name='__vp__', team=None, tlId=None, headId=None), g['merchants']) for g in (D.get('vpExtra') or {}).values()]
@@ -37,13 +45,32 @@ for a, _ms in _groups:
 
 def top(lst, key, desc=True, n=10):
     return sorted(lst, key=lambda r: ((-key(r)) if desc else key(r), r['id']))[:n]
-def agg(ams, sales, label, target_asp, target_pick, vp=False):
+# each merchant once in the team totals (KPI fix issue 16, the page's LEAD_SALES_OWNER): a merchant of no AM portfolio belongs to the sales rep it came
+# with (calendar sales month lists first, then the current ones, then the sales rep of a sales merchant outside the portfolios)
+_roster = {x for x, r in rows.items() if r['am'] not in ('__vp__', '__sales__')}
+OWNER = {}
+for x in O['sales']:
+    for l in x['newList'] + x['reactList'] + x['cohortList']:
+        if l[0] not in _roster: OWNER.setdefault(l[0], x['id'])
+_cur_sales = json.load(open(DATA / 'org_final.json', encoding='utf-8'))['sales']
+for x in _cur_sales:
+    for l in x.get('newList', []) + x.get('reactList', []) + x.get('cohortList', []):
+        if l[0] not in _roster: OWNER.setdefault(l[0], x['id'])
+_by_name = {x['name']: x['id'] for x in O['sales']}
+for m in (D.get('salesExtra') or {}).get('merchants', []):
+    if m.get('salesRep') in _by_name: OWNER.setdefault(m['id'], _by_name[m['salesRep']])
+def agg(ams, sales, label, target_asp, target_pick, vp=False, kind='tl'):
     names = {a['name'] for a in ams}; rs = [r for r in rows.values() if r['am'] in names]
-    goal = target_pick * FACTOR
+    goal = (target_pick or 0) * FACTOR
     seen = {r['id'] for r in rs}
-    for s_ in sales:                                                   # the merchants of the scope's sales reps (new, last month's new, reactivations) count too
-        for x in s_['newList'] + s_['cohortList'] + s_.get('reactList', []):
-            if x[0] in rows and x[0] not in seen: rs.append(rows[x[0]]); seen.add(x[0])
+    if kind == 'head':                                                  # head: its sales reps' merchants that are in no AM portfolio
+        ids = {s_['id'] for s_ in sales}
+        for x, sid in OWNER.items():
+            if sid in ids and x in rows and x not in seen: rs.append(rows[x]); seen.add(x)
+    else:                                                               # team leader: every merchant of its sales reps (new, last month's new, reactivations)
+        for s_ in sales:
+            for x in s_['newList'] + s_['cohortList'] + s_.get('reactList', []):
+                if x[0] in rows and x[0] not in seen: rs.append(rows[x[0]]); seen.add(x[0])
     if vp: rs = rs + [r for r in rows.values() if r['am'] in ('__vp__', '__sales__') and r['id'] not in seen]  # the VP also holds the VP-only merchants and every sales merchant
     pick = sum(r['mtd'] for r in rs)   # against the target: every merchant of the scope (AM portfolios + the scope's sales merchants; the VP: every business), so 'Pickups so far' = 'Total pickups'
     avg = pick / ELAPSED; rem = FULL - ELAPSED; proj = pick + avg * rem
@@ -96,7 +123,7 @@ allams, allsales = O['ams'], O['sales']
 E['all'] = agg(allams, allsales, 'All', sum(a['t']['asp'] * a['t']['pickups'] for a in allams) / sum(a['t']['pickups'] for a in allams), sum(a['t']['pickups'] for a in allams), vp=True)
 for team in ('Key', 'Startups', 'Growth - Fashion'):
     h = [x for x in O['heads'] if x['team'] == team][0]
-    E[team] = agg([a for a in allams if a['headId'] == h['id']], [s for s in allsales if s['headId'] == h['id']], team, h['t']['asp'], h['t']['pickups'])
+    E[team] = agg([a for a in allams if a['headId'] == h['id']], [s for s in allsales if s['headId'] == h['id']], team, h['t']['asp'], h['t']['pickups'], kind='head')
 t4 = tls['t4']; E['t4'] = agg([a for a in allams if a['tlId'] == 't4'], [s for s in allsales if s['tlId'] == 't4'], t4['name'], t4['t']['asp'], t4['t']['pickups'])
 al = [a for a in allams if a['name'] == 'Ali Aboudy']; E['Ali Aboudy'] = agg(al, [], 'Ali Aboudy', al[0]['t']['asp'], al[0]['t']['pickups'])
 E['elapsed'] = ELAPSED

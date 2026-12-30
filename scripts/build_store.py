@@ -42,8 +42,11 @@ def build(prev, rows, daily, meta, pfm, xmart=None):
         by_am.setdefault(vp_group(r) if len(r) > 8 and r[8] == 'vp' else r[2], []).append(r)
     pf = {}
     for am, ms in by_am.items():
-        pulled = [list(map(int, s.split(','))) for s in pfm[am].split(';')]
         mon = [[list(map(int, s.split(','))) for s in r[6].split(';')] for r in ms]
+        if am in pfm: pulled = [list(map(int, s.split(','))) for s in pfm[am].split(';')]
+        else:                                                          # no pulled pack (a test build): the sum of its merchants' monthly packs, DSR / ASR unknown (-1)
+            pulled = [[sum(m[i][f] for m in mon) for f in range(len(mon[0][i]))] for i in range(len(mon[0]))] if mon else []
+            for row in pulled: row[15] = row[16] = -1
         out = []
         for i, row in enumerate(pulled):
             active = sum(1 for m in mon if m[i][F_PICKED] > 0); vas = sum(1 for m in mon if m[i][F_VAS] > 0)
@@ -60,6 +63,7 @@ if __name__ == '__main__':
     ap = argparse.ArgumentParser(); ap.add_argument('--prev', default=str(DATA / 'profile_store_prev.b64'))
     a = ap.parse_args()
     xm = DATA / 'profile_x_mart.json'
-    store = build(load_store(a.prev), json.load(open(DATA / 'roster_rows.json')), json.load(open(DATA / 'daily_packs.json')), json.load(open(DATA / 'meta_rows.json', encoding='utf-8')), json.load(open(DATA / 'pf_monthly.json')), json.load(open(xm)) if xm.exists() else None)
+    prev = load_store(a.prev) if pathlib.Path(a.prev).exists() else {'p': {}, 'x': {}, 'pf': {}, 'cm': None}   # a first build has no previous store
+    store = build(prev, json.load(open(DATA / 'roster_rows.json')), json.load(open(DATA / 'daily_packs.json')), json.load(open(DATA / 'meta_rows.json', encoding='utf-8')), json.load(open(DATA / 'pf_monthly.json')), json.load(open(xm)) if xm.exists() else None)
     save_store(store)
     print('store: merchants', len(store['p']), '| x', len(store['x']), '| portfolio packs', len(store['pf']), '| days per merchant', len(next(iter(store['p'].values()))[1].split(';')))

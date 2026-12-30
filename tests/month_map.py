@@ -19,5 +19,8 @@ src = open(ROOT / 'tests' / 'smoke.mjs', encoding='utf-8').read()
 keep = re.compile(r'"Jan", "Feb"|September 2026 actual profit')
 pat = re.compile(r'Jan-Oct|Jan-Sep|2026-(?:10|09|08)|1–15\b|\b(?:October|September|August|Oct|Sep|Aug)\b')
 out = '\n'.join(l if keep.search(l) else pat.sub(lambda m: M[m.group(0)], l) for l in src.split('\n'))
+# the test merchant ImbeR25m9 is written 'Trend Hub' in the tests; its name in the data can change (2026-12: 'Elite store'): use the data's name
+_th = next((m['name'] for a in P['ams'].values() for m in a['merchants'] if m['id'] == 'ImbeR25m9'), None)
+if _th and _th != 'Trend Hub': out = out.replace('Trend Hub', _th)
 open(ROOT / 'tests' / '.smoke_run.mjs', 'w', encoding='utf-8').write(out)
 print('tests/.smoke_run.mjs for', c0.strftime('%B %Y'), '| days', P['ptdDays'])

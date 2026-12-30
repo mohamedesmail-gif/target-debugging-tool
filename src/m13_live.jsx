@@ -151,7 +151,10 @@ function LiveSection({ kind, ent }) {
   const isToday = day === "today";
   const hasBase = isToday && live.bwC > 0 && live.bwP > 0;
   const created = isToday ? x("c_t") : x("c_y"), picked = isToday ? x("p_t") : x("p_y");
-  const created2 = isToday ? x("c_ys") : x("c_yy"), picked2 = isToday ? x("p_ys") : x("p_yy");
+  // the comparison day must be complete in the live table (live.yC / yP = yesterday, yyC / yyP = the day before; an older file has no flags):
+  // otherwise "—" and no change, instead of comparing with a nearly empty day (KPI fix issue 15)
+  const okDay = (k) => live[k] !== false;
+  const created2 = okDay(isToday ? "yC" : "yyC") ? (isToday ? x("c_ys") : x("c_yy")) : null, picked2 = okDay(isToday ? "yP" : "yyP") ? (isToday ? x("p_ys") : x("p_yy")) : null;
   const cBase = hasBase ? Math.round(x("c_b") / live.bwC) : null, pBase = hasBase ? Math.round(x("p_b") / live.bwP) : null;
   const done = isToday ? x("pc_t") : x("pc_y"), left = Math.max(0, created - done), donePct = created > 0 ? done / created : 0;
   const when = isToday ? "today" : "yesterday";
@@ -171,7 +174,7 @@ function LiveSection({ kind, ent }) {
       <div style={{ borderTop: `1px solid ${COLORS.panelBorder}`, margin: "14px 0 12px" }} />
       <div style={{ fontSize: 13.5, color: COLORS.textMuted }}>{cmpLabel}</div>
       <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginTop: 4 }}>
-        <span style={{ fontSize: 22, fontWeight: 700, letterSpacing: "-0.01em" }}>{fmt(second)}</span>
+        <span style={{ fontSize: 22, fontWeight: 700, letterSpacing: "-0.01em" }} title={second == null ? "Not complete in the live table" : undefined}>{second == null ? "—" : fmt(second)}</span>
         <LiveChip pct={secondPct} label={"versus " + cmpLabel.toLowerCase()} />
       </div>
     </div>
@@ -192,8 +195,8 @@ function LiveSection({ kind, ent }) {
       </div>
       <div style={card}>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 260px), 1fr))", gap: 28 }}>
-          {metric("Created " + when, "Parcels created " + when + ", from the warehouse live table (fact.deliveries_live). The day starts at 04:00 Cairo time, like the table's own created date. Deleted parcels are left out. " + (isToday ? "The comparison is the same minute yesterday." : ""), created, livePct(created, cBase), cBase, created2, livePct(created, created2))}
-          {metric("Picked up " + when, "Parcels picked up " + when + ", whatever day they were created (the table's pickup date, which also starts at 04:00 Cairo time). " + (isToday ? "The comparison is the same minute yesterday." : ""), picked, livePct(picked, pBase), pBase, picked2, livePct(picked, picked2))}
+          {metric("Created " + when, "Parcels created " + when + ", from the warehouse live table (fact.deliveries_live). The day starts at 04:00 Cairo time, like the table's own created date. Deleted parcels are left out. " + (isToday ? "The comparison is the same minute yesterday." : ""), created, livePct(created, cBase), cBase, created2, created2 == null ? null : livePct(created, created2))}
+          {metric("Picked up " + when, "Parcels picked up " + when + ", whatever day they were created (the table's pickup date, which also starts at 04:00 Cairo time). " + (isToday ? "The comparison is the same minute yesterday." : ""), picked, livePct(picked, pBase), pBase, picked2, picked2 == null ? null : livePct(picked, picked2))}
         </div>
         <div style={{ borderTop: `1px solid ${COLORS.panelBorder}`, margin: "16px 0 14px" }} />
         <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>

@@ -49,7 +49,7 @@ for key, pack in (('th', byid['ImbeR25m9'][6]), ('pf', store['pf']['Farha Aly Sa
 dump('expected_v4.json', out, indent=1)
 
 # ---------------- expected_cm.json: current-month detail (parcel issues, tickets, failed attempts)
-cm = store['cm']; reasons = cm['rs']
+cm = store['cm'] or {'rs': [], 'i': {}, 't': {}, 'a': {}}; reasons = cm['rs']   # no current-month detail pulled: zero counts (the page says it is not loaded)
 issues = {m: [r.split('|') for r in s.split('~')] for m, s in cm['i'].items()}
 tick = {m: [r.split('|') for r in s.split('~')] for m, s in cm['t'].items()}
 def side(t):

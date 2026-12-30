@@ -1,14 +1,21 @@
 -- Roster pull for a PAST month (the month filter of the home views): the AM portfolios as they were at the end of that month
 -- (public.businesses_monthly_snapshot, snapshot_month = __OWNER_MONTH__), with the same packs as sql/pull_roster_packs.sql:
--- monthly pack January .. that month, daily pack from the 1st of the month before (--from) to the month end (--to). No VP-only extras.
+-- monthly pack January .. that month, daily pack from the 1st of the month before (--from) to the month end (--to).
+-- VP extra (scope 'vp', from 2026-12-30, KPI fix issue 3): every other merchant with a pickup, a delivery or revenue in that month or the month
+--   before, as in sql/pull_roster_packs.sql, so the VP total of a past month = every business (it was AM portfolios + sales merchants only).
 -- Render: python scripts/render_sql.py sql/pull_roster_history.sql --owner-month 2026-10-01 --from 2026-09-01 --to 2026-10-31 --limit 1700 --offset 0
 WITH bz AS (SELECT s.business_id, NULLIF(NULLIF(TRIM(s.account_manager_name), ''), 'None') AS am, b.firstpickuppickedupat FROM public.businesses_monthly_snapshot s JOIN public.businesses b ON b.business_id = s.business_id
             WHERE s.snapshot_month = DATE '__OWNER_MONTH__' AND b.account_type = 'merchant'),   -- the owner at the end of that month
 seg AS (SELECT business_id, segment FROM (SELECT business_id, segment, ROW_NUMBER() OVER (PARTITION BY business_id ORDER BY date DESC) rn FROM mart.v_merchant_monthly_wide WHERE date >= DATE '__OWNER_SINCE__' AND segment IS NOT NULL) WHERE rn=1),
 jd AS (SELECT business_id, joining_date FROM (SELECT business_id, joining_date, ROW_NUMBER() OVER (PARTITION BY business_id ORDER BY date DESC) rn FROM mart.v_merchant_monthly_wide WHERE date >= DATE '2026-01-01' AND joining_date IS NOT NULL) WHERE rn=1),
+cur AS (SELECT w.business_id FROM mart.v_merchant_daily_wide w WHERE w.date BETWEEN DATE '__FROM__' AND DATE '__TO__' GROUP BY 1
+        HAVING SUM(NVL(w.parcels_picked,0)) > 0 OR SUM(NVL(w.parcels_delivered,0)) > 0 OR SUM(ABS(NVL(w.delivery_revenue_total,0))) > 0),
 pool AS (
   SELECT bz.business_id, bz.am AS account_manager, 'am' AS scope FROM bz LEFT JOIN seg ON seg.business_id = bz.business_id
   WHERE bz.am IN (__AM_LIST__) AND (seg.segment IS NULL OR seg.segment IN ('Key-Account','Growth-Fashion','Growth-Cosmetics','Growth-General-Trade','Startups'))
+  UNION ALL
+  SELECT c.business_id, bz.am, 'vp' FROM cur c LEFT JOIN bz ON bz.business_id = c.business_id LEFT JOIN seg ON seg.business_id = c.business_id
+  WHERE NOT (NVL(bz.am, '') IN (__AM_LIST__) AND (seg.segment IS NULL OR seg.segment IN ('Key-Account','Growth-Fashion','Growth-Cosmetics','Growth-General-Trade','Startups')))   -- = not in the 'am' pool above
 ),
 owner AS (SELECT p.business_id, p.account_manager, p.scope, NVL(jd.joining_date, bz.firstpickuppickedupat::date) AS joining_date FROM pool p LEFT JOIN jd ON jd.business_id = p.business_id LEFT JOIN bz ON bz.business_id = p.business_id),
 nm AS (SELECT business_id, business_name FROM (SELECT business_id, business_name, ROW_NUMBER() OVER (PARTITION BY business_id ORDER BY date DESC) rn FROM mart.dim_merchant_period WHERE business_name IS NOT NULL AND date >= DATE '__OWNER_SINCE__') WHERE rn=1),

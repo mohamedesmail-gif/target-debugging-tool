@@ -66,9 +66,40 @@ DISPLAY_NAMES = {'Abed Abdelrahim Abed Ali': 'Abed Ali', 'Rodina Magdy Hassan Sa
                  'Moataz Mohi El-Din Ahmed Mahmoud': 'Moataz Elshazly', 'Ahmed Saleh Mohamed Mohamed': 'Ahmed Saleh', 'Mostafa Elsaeied El sayed Mohamed': 'Mostafa Elsaeied',
                  'Ahmed Hamdi Abdulla Abdulaal Ahmed': 'Ahmed Hamdi', 'Moataz Muhammed Muhammed Zenhom Eid': 'Moataz Muhammed', 'Mohamed Samir Mohamed Ahmed Hussien': 'Mohamed Samir',
                  'Dina Khaled Sayed Hussien': 'Dina Khaled'}
-if _WB.exists() or not _SEED.exists():
+def _org_from_table():
+    """The org of the month from public.commercial_monthly_targets (role, employee_name, manager_name, team), written by
+    jobs/refresh_payload.py as data/commercial_monthly_targets_hierarchy_YYYY-MM.json. Used when there is no workbook and no seed.
+    Heads and team leaders get ids in name order; AMs and sales reps are placed by the hierarchy block below. Weights follow the team."""
+    rows = json.load(open(_HF, encoding='utf-8'))
+    team = lambda t: TEAM_OF.get((t or '').strip(), (t or '').strip())
+    hs = sorted({(n.strip(), team(t)) for r_, n, m_, t in rows if r_ == 'Head'})
+    heads = [dict(id='h%d' % (i + 1), name=n, team=t, hr=None, email=None, t=dict(pickups=None, asp=None, fresh=None), w=(0.65, 0.15, 0.2) if t == 'Startups' else (0.5, 0.25, 0.25)) for i, (n, t) in enumerate(hs)]
+    hid_ = {h['name']: h['id'] for h in heads}
+    has_am = {(m_ or '').strip() for r_, n, m_, t in rows if r_ == 'Account Manager'}
+    tl_rows = sorted({(n.strip(), (m_ or '').strip(), team(t)) for r_, n, m_, t in rows if r_ == 'Team Leader'})
+    tls = []
+    for n, m_, t in tl_rows:
+        if m_ not in hid_: raise SystemExit('targets table: team leader %r reports to %r, who is not a head of the month' % (n, m_))
+        w = (0.7, 0.3, 0) if t == 'Startups' else (0.5, 0.25, 0.25) if n in has_am else (0, 0.2, 0.8)
+        tls.append(dict(id='t%d' % (len(tls) + 1), name=n, team=t, headId=hid_[m_], hr=None, email=None, t=dict(pickups=None, asp=None), w=w))
+    # AMs and sales reps: one placeholder each so the hierarchy block below can copy team weights; it replaces both lists
+    ams = [dict(name=n.strip(), email=None, team=team(t), tlId=None, headId=None, t=dict(pickups=None, asp=None, retention=None), w=(0.7, 0.3, 0) if team(t) == 'Startups' else (0.6, 0.2, 0.2)) for r_, n, m_, t in rows if r_ == 'Account Manager']
+    sales = [dict(id='s%d' % (i + 1), name=n.strip(), hr=None, email=None, team=team(t), tlId=None, headId=None, t=dict(newPickups=None, asp=None, churn=None), w=(0.8, 0.2, 0) if team(t) == 'Startups' else (0.6, 0.2, 0.2)) for i, (r_, n, m_, t) in enumerate([x for x in rows if x[0] == 'Sales Manager'])]
+    return heads, tls, ams, sales
+
+import os
+TARGETS_MONTH = os.environ.get('TARGETS_MONTH', '2026-10')
+TEAM_OF = {'Growth Cosmetics': 'Growth - Cosmatics', 'Growth Fashion': 'Growth - Fashion', 'Growth General Trade': 'Growth - General Trade', 'Key Accounts': 'Key', 'Startups': 'Startups'}
+_HF = DATA / ('commercial_monthly_targets_hierarchy_%s.json' % TARGETS_MONTH)
+ORG_SOURCE = 'workbook'
+if _WB.exists():
     heads, tls, ams, sales = _parse_workbook()
+elif not _SEED.exists() and _HF.exists():
+    heads, tls, ams, sales = _org_from_table(); ORG_SOURCE = 'targets table'
+elif not _SEED.exists():
+    heads, tls, ams, sales = _parse_workbook()      # fails with a clear "file not found": no workbook, no seed, no hierarchy file
 else:
+    ORG_SOURCE = 'seed'
     _o = json.load(open(_SEED, encoding='utf-8'))
     heads, tls, ams, sales = _o['heads'], _o['tls'], _o['ams'], _o['sales']
     for _p in ams + sales: _p.pop('a', None); [_p.pop(k, None) for k in ('newList', 'reactList', 'cohortList')]
@@ -78,7 +109,27 @@ else:
 # ---- targets from the warehouse table public.commercial_monthly_targets (target_month, employee_name, role, target_type, target_value).
 # The sheet is only used for the hierarchy (who reports to whom), teams, weights and emails: the table has none of those. Set TARGETS_SOURCE=sheet to use the sheet's numbers.
 import os
+# ---- targets check (2026-12-30, KPI fix issue 8): a value outside its range is logged, reported in the app (org_final.json targetIssues)
+# and left out of every calculation (as if the row were missing). The data itself is never changed: the targets owner corrects the row.
+TARGET_RULES = {'retention': (lambda v: 0 < v <= 1, 'above 0 and at most 1 (0.955 = 95.5%)'), 'churn': (lambda v: 0 <= v <= 1, 'from 0 to 1'),
+                'ASP': (lambda v: 0 < v < 1000, 'above 0 and below 1,000 EGP'), 'pickups': (lambda v: v >= 0, '0 or more'), 'fresh pickups': (lambda v: v >= 0, '0 or more')}
+TARGET_ISSUES, TARGET_CHECKS, TARGETS_LOADED_AT = [], [], None
+def checked_rows(rows, month):
+    """The target rows with bad values removed; each removed row goes to TARGET_ISSUES (printed by the job)."""
+    global TARGETS_LOADED_AT
+    out = []
+    for r in rows:
+        if len(r) > 5 and r[5] and (TARGETS_LOADED_AT is None or str(r[5]) > TARGETS_LOADED_AT): TARGETS_LOADED_AT = str(r[5])
+        rule = TARGET_RULES.get(r[3])
+        v = r[4]
+        if v is not None and rule and not (isinstance(v, (int, float)) and rule[0](v)):
+            TARGET_ISSUES.append(dict(month=month, role=r[2], name=r[1].strip(), type=r[3], value=v, rule=rule[1]))
+            print('TARGET CHECK: %s %s %s %s = %r is not %s: left out (correct the row in public.commercial_monthly_targets)' % (month, r[2], r[1].strip(), r[3], v, rule[1]))
+            continue
+        out.append(r)
+    return out
 def apply_db_targets(rows):
+    rows = checked_rows(rows, TARGETS_MONTH)
     db = {(r[2], r[1].strip(), r[3]): r[4] for r in rows}
     g = lambda role, name, typ: db.get((role, name, typ))
     for h in heads:
@@ -91,12 +142,10 @@ def apply_db_targets(rows):
         churn = g('Sales Manager', s['name'], 'churn')
         # Startups: the value is the churn target as it is. Growth / Key: the sheet column "Churn%" is read as retention (max churn = 1 - value), see docs/METRICS.md
         s['t'] = dict(newPickups=g('Sales Manager', s['name'], 'fresh pickups'), asp=g('Sales Manager', s['name'], 'ASP'), churn=churn if s['team'] == 'Startups' else (None if churn is None else round(1 - churn, 10)), churnSheet=churn)
-TARGETS_MONTH = os.environ.get('TARGETS_MONTH', '2026-10')
 # ---- who reports to whom in the month: data/commercial_monthly_targets_hierarchy_YYYY-MM.json ([role, name, manager, team]) when it exists.
 # It replaces the sheet's AM / sales lists and their team leader / head; people missing from the sheet are added (no email, team weights);
 # people not in the month's list are dropped. Heads and team leaders keep the sheet's ids.
-_H = DATA / ('commercial_monthly_targets_hierarchy_%s.json' % TARGETS_MONTH)
-TEAM_OF = {'Growth Cosmetics': 'Growth - Cosmatics', 'Growth Fashion': 'Growth - Fashion', 'Growth General Trade': 'Growth - General Trade', 'Key Accounts': 'Key', 'Startups': 'Startups'}
+_H = _HF
 if _H.exists():
     _h = json.load(open(_H, encoding='utf-8'))
     _tl_id = {t['name']: t['id'] for t in tls}; _tl_head = {t['name']: t['headId'] for t in tls}; _head_id = {x['name']: x['id'] for x in heads}
@@ -137,7 +186,7 @@ SALES_TARGETS_MONTH = TARGETS_MONTH
 _SM = os.environ.get('SALES_TARGETS_MONTH', TARGETS_MONTH)
 _DB_S = DATA / ('commercial_monthly_targets_db_%s.json' % _SM)
 if _SM != TARGETS_MONTH and _DB_S.exists():
-    _rows = json.load(open(_DB_S, encoding='utf-8'))
+    _rows = checked_rows(json.load(open(_DB_S, encoding='utf-8')), _SM)
     if any(r[2] == 'Sales Manager' for r in _rows):
         _db = {(r[2], r[1].strip(), r[3]): r[4] for r in _rows}
         for x in sales:
@@ -149,6 +198,24 @@ if _SM != TARGETS_MONTH and _DB_S.exists():
             f = _db.get(('Team Leader', t.get('fullName', t['name']), 'fresh pickups'))
             if f is not None or 'fresh' in t['t']: t['t'] = dict(t['t'], fresh=f)
         SALES_TARGETS_MONTH = _SM
+
+def _totals_check():
+    """Target totals that do not add up, per team (report only, KPI fix issue 21): head vs its AMs, team leader vs its AMs, head fresh vs its sales reps."""
+    out = []
+    s_ = lambda L, k: sum((x['t'] or {}).get(k) or 0 for x in L)
+    for h in heads:
+        a_ = [a for a in ams if a['headId'] == h['id']]; sr = [x for x in sales if x['headId'] == h['id']]
+        if (h['t'] or {}).get('pickups') is not None and abs(s_(a_, 'pickups') - h['t']['pickups']) > 1:
+            out.append(dict(kind='head-ams', who=h['name'], team=h['team'], target=h['t']['pickups'], sum=s_(a_, 'pickups')))
+        if (h['t'] or {}).get('fresh') is not None and abs(s_(sr, 'newPickups') - h['t']['fresh']) > 1:
+            out.append(dict(kind='head-sales', who=h['name'], team=h['team'], target=h['t']['fresh'], sum=s_(sr, 'newPickups')))
+    for t in tls:
+        a_ = [a for a in ams if a.get('tlId') == t['id']]
+        if a_ and (t['t'] or {}).get('pickups') is not None and abs(s_(a_, 'pickups') - t['t']['pickups']) > 1:
+            out.append(dict(kind='tl-ams', who=t['name'], team=t['team'], target=t['t']['pickups'], sum=s_(a_, 'pickups')))
+    return out
+TARGET_CHECKS = _totals_check()
+for _c in TARGET_CHECKS: print('TARGET TOTALS: %(kind)s %(who)s target %(target)s vs sum %(sum)s' % _c)
 
 for _p in heads + tls:                                   # parsing is finished (the lookups above use the full names); from here on the app name is the short one
     _p['fullName'] = _p['name']; _p['name'] = DISPLAY_NAMES.get(_p['name'], _p['name'])

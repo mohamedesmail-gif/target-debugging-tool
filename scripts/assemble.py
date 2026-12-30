@@ -24,20 +24,31 @@ tb, trep = mk(R('tracker.jsx'))
 import json as _json
 _lines = tb['s'].split('\n'); assert _lines[3].startswith('const DATA = __DATA__')
 _D = _json.load(open('../data/new_data_oct.json', encoding='utf-8'))
-# 2026-12-13: the VP home compares this month with the previous one. ASP and retention of the previous month come from that month's
-# scorecards (data/history/<YYYY-MM>/expected_org.json, per head, mapped to the team through that month's org_final.json).
-# Pickups of the previous month are not taken from here: the VP home adds up the merchants' own same-days and full-month pickups (ptd, prevPicked).
+# Last month's closed figures (2026-12-30, KPI fix issues 9 and 17): scripts/closed_month.py builds one set of numbers from that month's own
+# data and people (data/history/<YYYY-MM>/): VP, each team (head), each team leader and each AM (pickups, active merchants, ASP, retention).
+# The page shows them as "Closed <month>", so last month shows the same number here and in its own month view. "Last month" for today's
+# merchants (today's portfolio) is added up by the page from the merchants' own fields (prevPicked, pRev / pDlv, prev2Picked).
+import sys as _sys; _sys.path.insert(0, str(ROOT / 'scripts'))
+from closed_month import closed_figures as _closed_figures
 def _prev_org(d):
     y, m = int(d['asOf'][:4]), int(d['asOf'][5:7]) - 1
     if m == 0: y, m = y - 1, 12
     key = '%04d-%02d' % (y, m)
-    e, o = '../data/history/%s/expected_org.json' % key, '../data/history/%s/org_final.json' % key
-    if not (os.path.exists(e) and os.path.exists(o)): return None
-    E, O = _json.load(open(e)), _json.load(open(o))
-    team = {h['name']: h['team'] for h in O['heads']}
-    pick = lambda x: {'asp': x.get('asp'), 'retention': x.get('retention'), 'pickups': x.get('pickups')}
-    return {'key': key, 'vp': pick(E['vp']), 'teams': {team[n]: pick(x) for n, x in E.get('heads', {}).items() if n in team}}
+    f = '../data/history/%s' % key
+    if not (os.path.exists(f + '/org_final.json') and os.path.exists(f + '/new_data_oct.json')): return None
+    return _closed_figures(f)
 _D['prevOrg'] = _prev_org(_D)
+# The calendar month's own sales month (2026-12-30, New base fix): from the 25th the sales views move on to next month's sales month, but the
+# AM, team leader, head and VP views still show this calendar month, so their New base and sales rows use this month's sales month
+# (December view = new / back 25 Nov to 24 Dec, counted to 31 Dec) against this month's targets. Built by scripts/build_history.py as
+# data/history/<YYYY-MM>-sales/ (the sales-only month); per sales rep name: actuals, targets and merchant lists.
+def _cal_sales(d):
+    f = '../data/history/%s-sales' % d['asOf'][:7]
+    if not (os.path.exists(f + '/org_final.json') and os.path.exists(f + '/new_data_oct.json')): return None
+    O = _json.load(open(f + '/org_final.json', encoding='utf-8')); S_ = _json.load(open(f + '/new_data_oct.json', encoding='utf-8'))['sales']
+    keep = ('a', 't', 'newList', 'reactList', 'cohortList')
+    return dict(S_, sales={x['name']: {k: x.get(k) for k in keep} for x in O['sales']})
+_D['calSales'] = _cal_sales(_D)
 _ptd = _json.load(open('../data/ptd_sep1_4.json')); _td = _json.load(open('../data/td_oct1_4.json')); _asp = _json.load(open('../data/merchant_asp.json')); _dsr = _json.load(open('../data/merchant_dsr.json'))
 for _am in list(_D['ams'].values()) + list((_D.get('vpExtra') or {}).values()) + ([_D['salesExtra']] if _D.get('salesExtra') else []):   # AM portfolios, VP-only groups, sales reps' merchants outside the AM portfolios
     for _m in _am['merchants']:
@@ -355,7 +366,7 @@ tail = ('// ---- embedded profile data (generated from mart.v_merchant_monthly_w
 
 # pricing_engine.js is plain JS (no JSX, no React) so tests/pricing.mjs can run it on its own; m11_pricing.jsx is its UI.
 # Both go after m8_lead.jsx, which defines parseViewer(), and before m4_screens.jsx, which mounts the tab and the button.
-out = tb['s'] + '\n' + hb['s'] + R('m1_prims.jsx') + R('m2_overview.jsx') + R('m5_compare.jsx') + R('m6_cm.jsx') + R('m14_customers.jsx') + R('m3_issues.jsx') + R('m7_org.jsx') + R('m8_lead.jsx') + R('m13_live.jsx') + R('m15_vp.jsx') + R('m16_person.jsx') + R('pricing_engine.js') + R('m11_pricing.jsx') + R('m12_simulator.jsx') + R('m10_daily.jsx') + R('m9_auth.jsx') + R('m4_screens.jsx') + '\n' + tail
+out = tb['s'] + '\n' + hb['s'] + R('m1_prims.jsx') + R('m2_overview.jsx') + R('m5_compare.jsx') + R('m6_cm.jsx') + R('m14_customers.jsx') + R('m3_issues.jsx') + R('kpi.js') + R('m7_org.jsx') + R('m8_lead.jsx') + R('m13_live.jsx') + R('m15_vp.jsx') + R('m16_person.jsx') + R('pricing_engine.js') + R('m11_pricing.jsx') + R('m12_simulator.jsx') + R('m10_daily.jsx') + R('m9_auth.jsx') + R('m4_screens.jsx') + '\n' + tail
 
 # AMs home (2026-12-19, src/m16_person.jsx): Live, Where we stand, Reports, Comparison and Actions replace the old blocks between the
 # header and the Merchant detail table (achievement bar, score cards, working days input, merchant groups, gap banner). The table is unchanged.

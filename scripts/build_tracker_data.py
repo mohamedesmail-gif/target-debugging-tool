@@ -19,32 +19,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from build_org import ams as ORG_AMS, sales as ORG_SALES, SALES_TARGETS_MONTH
 DATA = pathlib.Path(__import__('os').environ['TT_DATA_DIR']) if __import__('os').environ.get('TT_DATA_DIR') else pathlib.Path(__file__).resolve().parents[1] / 'data'   # TT_DATA_DIR: another data folder (past months: data/history/<YYYY-MM>)
 SEG_OF_TEAM = {'Growth - General Trade': 'Growth-General-Trade', 'Startups': 'Startups', 'Growth - Cosmatics': 'Growth-Cosmetics', 'Growth - Fashion': 'Growth-Fashion', 'Key': 'Key-Account'}
-def new_window(asof_d):
-    """New-merchant window of the reporting month M: from the 25th of M-1 up to (not including) the 25th of M.
-    Example: November -> 25 Oct to 24 Nov. Returns (previous window start, this window start, this window end)."""
-    def d25(y, m):
-        while m < 1: y, m = y - 1, m + 12
-        return datetime.date(y, m, 25)
-    y, m = asof_d.year, asof_d.month
-    return d25(y, m - 2), d25(y, m - 1), d25(y, m)
-
-def sales_window(asof_d):
-    """Sales month M (sales views, rule from 1 Dec 2026). A merchant belongs to M when its first pickup (new) or its return (reactivation)
-    falls from the 25th of M-1 up to (not including) the 25th of M; its numbers count from the 25th of M-1 to the LAST DAY of M
-    (sales_month_end). The CURRENT sales month is the one whose 25th-to-24th window holds the as-of day, so from the 25th on it is the next
-    calendar month (30 Nov -> December: new from 25 Nov to 24 Dec, counted 25 Nov to 31 Dec). The month before (November: new 25 Oct - 24 Nov,
-    counted to 30 Nov) is then shown as a past sales month. Returns (previous cohort start, this cohort start, this cohort end exclusive)."""
-    nxt = asof_d.replace(day=28) + datetime.timedelta(days=4)      # a day in the next calendar month
-    return new_window(nxt.replace(day=1)) if asof_d.day >= 25 else new_window(asof_d)
-
-def sales_month_end(cohort_end):
-    """Last day a sales month counts pickups: the last day of the calendar month its cohort ends in (cohort_end = the 25th, exclusive)."""
-    d = cohort_end - datetime.timedelta(days=1)
-    return (d.replace(day=28) + datetime.timedelta(days=4)).replace(day=1) - datetime.timedelta(days=1)
-
-def working_days(d0, d1):
-    """Working days from d0 to d1, both included (Fridays excluded)."""
-    return sum(1 for i in range((d1 - d0).days + 1) if (d0 + datetime.timedelta(days=i)).weekday() != 4)
+from periods import new_window, sales_window, sales_month_end, working_days, same_days   # the period rules (scripts/periods.py)
 
 def sales_month_info(asof_d, sales_asof=None):
     """Dates and working days of the sales month that holds the as-of day (used by every sales view).
@@ -101,7 +76,11 @@ def build(asof, elapsed, full, month, rows):
         m = dict(id=bid, name=name, seg=seg, jd=jd, newThisMonth=is_new, newPrevMonth=bool(jdd and prev0 <= jdd < cur0),
                  daysSinceJoin=(asof_d - jdd).days if jdd else None, monthly=monthly, mtd=mtd + pre, mtdAvgDaily=round((mtd + pre) / wd, 1),
                  prevFull=monthly[months[-1]] if months else 0, prevPicked=prevP, prev2Picked=prev2P,
-                 reactivated=is_react, lastActivity=la)
+                 reactivated=is_react, lastActivity=la,
+                 smPicked=win_now)   # pickups in this calendar month's sales month so far (the 25th of last month .. today): New base share (KPI fix issue 18)
+        if mtd == 0 and prevP == 0:                                      # churned: pickups of the last month with any (parcels_picked, as every pickup KPI)
+            lp = next((p[3] for p in reversed(packs[:-1]) if p[3] > 0), 0)
+            if lp: m['lastPk'] = lp
         if is_new or is_react: m.update(mtdMonth=mtd, preNew=0, wdMeasured=wd)     # kept for the screens that show them: this month only, nothing before the 1st
         if scope == 'vp' and bid in SALES_OF: scope = 'sales'           # a sales rep's merchant outside the AM portfolios stays with its sales rep
         if scope == 'vp':
@@ -113,7 +92,7 @@ def build(asof, elapsed, full, month, rows):
             sales_extra.append(m)
         else:
             by_am.setdefault(am, []).append(m)
-    n = min(asof_d.day, prev_len)                                      # days of the month so far = days compared in the previous month (at most all of last month)
+    n = (same_days(asof_d)[1] - prev0).days + 1                        # days compared in the previous month: the same day numbers, at most all of last month (scripts/periods.py)
     wd_ptd = n - sum(1 for i in range(n) if (prev0 + datetime.timedelta(days=i)).weekday() == 4)   # working days (no Fridays) of the same days last month
     ams = {}
     for a in ORG_AMS:
